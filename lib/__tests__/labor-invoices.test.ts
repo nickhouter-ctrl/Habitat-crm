@@ -50,10 +50,8 @@ describe("brede urenstaat lezen", () => {
       ["x", madrid("2026-11-18"), 8, 8, 15, 120],
     ], ["Totaal", "", "", 15, "", 225]);
     const p = parseWideTimesheet(fout, "Luis.xlsx")!;
-    expect(p.warnings).toEqual(expect.arrayContaining([
-      "De dagen zijn samen 16 uur, de totaalregel zegt 15 uur",
-      "De dagbedragen zijn samen € 240,00, de totaalregel zegt € 225,00",
-    ]));
+    expect(p.warnings).toEqual(["De dagen zijn samen 16 uur, de totaalregel zegt 15 uur"]);
+    expect(p.priceNotes).toEqual(["De dagbedragen zijn samen € 240,00, de totaalregel zegt € 225,00"]);
   });
 
   it("negeert een gewone lijst met projectkolom", () => {
@@ -97,9 +95,32 @@ describe("plan uit urenstaat", () => {
     expect(plan.findings).toContainEqual({ text: "Volgens de urenstaat is het 17 uur × € 15,00 = € 255,00, maar de factuur is € 240,00 ex btw", supplier: true });
   });
 
-  it("verkeerd tarief → fout van de leverancier", () => {
+  it("PRIJS-kolom wijkt af maar uren × afgesproken tarief = factuur → gewoon boeken", () => {
+    // Pieter 260093 (29-11): € 15 en € 120 per dag overgetypt van Luis, factuur 31 u × € 30 = € 930 klopte.
     const plan = planFromSheet({ sheet: parsed, worker: pieter, subtotal: 510, resolve, tag: "t" });
-    expect(plan.findings.some((f) => f.supplier && f.text.startsWith("Het uurtarief op de urenstaat"))).toBe(true);
+    expect(plan.findings).toEqual([]);
+  });
+
+  it("bedrag klopt niet → terugsturen, met het tarief op de staat als hint", () => {
+    const plan = planFromSheet({ sheet: parsed, worker: pieter, subtotal: 540, resolve, tag: "t" });
+    expect(plan.findings.map((f) => f.text)).toEqual([
+      "Volgens de urenstaat is het 17 uur × € 30,00 = € 510,00, maar de factuur is € 540,00 ex btw",
+      "Op de urenstaat staat een uurtarief van € 15,00; afgesproken is € 30,00",
+    ]);
+  });
+
+  it("Pieter 23-27 nov: overgetypte dagbedragen, factuur klopt → geen terugmail", () => {
+    const buf = sheet("Hollandsemeesters Pieter", ["SILVSTER", "Villa Joyosa"], [
+      ["x", madrid("2026-11-23"), "", 8, 8, 15, 120],
+      ["x", madrid("2026-11-24"), "", 8, 8, 15, 120],
+      ["x", madrid("2026-11-25"), "", 8, 8, 15, 120],
+      ["x", madrid("2026-11-26"), "", 7, 7, 15, 120],
+    ], ["Totaal", "", "", "", 31, "", 930]);
+    const p = parseWideTimesheet(buf, "Urenverantwoording 23 - 27 nov. 2026 Pieter.xlsx")!;
+    expect(p.warnings).toEqual([]);
+    const plan = planFromSheet({ sheet: p, worker: pieter, subtotal: 930, resolve: () => ({ projectId: "p-vj", projectNaam: "Villa Yojosa" }), tag: "t" });
+    expect(plan.findings).toEqual([]);
+    expect(plan.entries.reduce((s, e) => s + e.hours, 0)).toBe(31);
   });
 
   it("onbekende werfkolom → ligt aan ons, niet terugsturen", () => {

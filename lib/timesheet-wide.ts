@@ -30,7 +30,15 @@ export type WideTimesheet = {
   rows: WideRow[];
   totalHours: number;
   totalAmount: number | null;
+  /** Fouten die de uren of de verdeling raken: datum, uren, werven. */
   warnings: string[];
+  /**
+   * Alleen de PRIJS/TOTAAL-kolommen kloppen niet (Pieter 260093: prijs en
+   * dagbedragen overgetypt van Luis' staat, terwijl 31 u × € 30 = € 930 klopte).
+   * Wat er betaald wordt volgt uit UREN × het afgesproken tarief, dus dit is
+   * op zich geen reden om een factuur terug te sturen.
+   */
+  priceNotes: string[];
 };
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -108,6 +116,7 @@ export function parseWideTimesheet(buffer: Uint8Array, filename: string): WideTi
     if (siteCols.some((c) => isHeader(c.label, ["project", "proyecto", "obra", "werf", "projectnaam"]))) continue;
 
     const warnings: string[] = [];
+    const priceNotes: string[] = [];
     const out: WideRow[] = [];
     let sheetTotal: number | null = null;
     let sheetTotalHours: number | null = null;
@@ -145,7 +154,7 @@ export function parseWideTimesheet(buffer: Uint8Array, filename: string): WideTi
       if (row.sites.length > 1 && row.sites.some((s) => s.hours < 0 || s.hours > 16)) warnings.push(`${d}: ongeldige uren in een werfkolom`);
       if (row.sites.length === 0) warnings.push(`${d}: geen werf ingevuld`);
       if (row.rate != null && row.hours != null && row.amount != null && Math.abs(r2(row.rate * row.hours) - row.amount) > 0.01)
-        warnings.push(`${d}: ${row.hours} × ${row.rate} is niet ${row.amount}`);
+        priceNotes.push(`${d}: ${row.hours} × ${row.rate} is niet ${row.amount}`);
     }
     const dates = out.map((r) => r.date).filter(Boolean);
     if (new Set(dates).size !== dates.length) warnings.push("Dezelfde datum staat er twee keer op");
@@ -156,7 +165,7 @@ export function parseWideTimesheet(buffer: Uint8Array, filename: string): WideTi
     if (sheetTotalHours != null && Math.abs(sheetTotalHours - totalHours) > 0.01)
       warnings.push(`De dagen zijn samen ${totalHours} uur, de totaalregel zegt ${sheetTotalHours} uur`);
     if (sheetTotal != null && rowsAmount != null && Math.abs(sheetTotal - rowsAmount) > 0.01)
-      warnings.push(`De dagbedragen zijn samen € ${rowsAmount.toFixed(2).replace(".", ",")}, de totaalregel zegt € ${sheetTotal.toFixed(2).replace(".", ",")}`);
+      priceNotes.push(`De dagbedragen zijn samen € ${rowsAmount.toFixed(2).replace(".", ",")}, de totaalregel zegt € ${sheetTotal.toFixed(2).replace(".", ",")}`);
     const title = rows.slice(0, h).flat().map((v) => String(v ?? "")).join(" ");
     return {
       workerWords: [...new Set([...words(title), ...words(filename)])],
@@ -165,6 +174,7 @@ export function parseWideTimesheet(buffer: Uint8Array, filename: string): WideTi
       totalHours,
       totalAmount,
       warnings,
+      priceNotes,
     };
   }
   return null;
