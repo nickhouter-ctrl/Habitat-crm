@@ -80,11 +80,19 @@ export function planFromSheet(args: {
   const findings: Finding[] = sheet.warnings.map((text) => ({ text, supplier: true }));
   const rate = workerRate(worker, worker.defaultPaymentMethod);
   if (rate == null) findings.push({ text: `Geen uurtarief bij ${worker.name}`, supplier: false });
-  const rates = [...new Set(sheet.rows.map((r) => r.rate).filter((x): x is number => x != null))];
-  if (rate != null && rates.some((x) => Math.abs(x - rate) > 0.001))
-    findings.push({ text: `Het uurtarief op de urenstaat (${rates.map(eur).join(", ")}) is niet het afgesproken tarief van ${eur(rate)}`, supplier: true });
-  if (rate != null && Math.abs(r2(sheet.totalHours * rate) - subtotal) > 0.01)
+  // Wat telt: UREN op de staat × het afgesproken tarief = het factuurbedrag.
+  // De PRIJS/TOTAAL-kolommen op de staat zijn bijzaak — Pieter typte daar op
+  // 29-11 Luis' € 15 over terwijl zijn factuur (31 u × € 30 = € 930) klopte, en
+  // kreeg toch een terugmail. Die kolommen noemen we alleen als het bedrag óók
+  // niet klopt, als hint waar het verschil vandaan kan komen.
+  const bedragKlopt = rate == null || Math.abs(r2(sheet.totalHours * rate) - subtotal) <= 0.01;
+  if (!bedragKlopt && rate != null) {
     findings.push({ text: `Volgens de urenstaat is het ${sheet.totalHours} uur × ${eur(rate)} = ${eur(r2(sheet.totalHours * rate))}, maar de factuur is ${eur(subtotal)} ex btw`, supplier: true });
+    const rates = [...new Set(sheet.rows.map((r) => r.rate).filter((x): x is number => x != null))];
+    if (rates.some((x) => Math.abs(x - rate) > 0.001))
+      findings.push({ text: `Op de urenstaat staat een uurtarief van ${rates.map(eur).join(", ")}; afgesproken is ${eur(rate)}`, supplier: true });
+    for (const n of sheet.priceNotes) findings.push({ text: n, supplier: true });
+  }
 
   const perProject = new Map<string, { naam: string; hours: number }>();
   const entries: Entry[] = [];
