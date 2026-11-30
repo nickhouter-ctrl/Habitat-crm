@@ -111,6 +111,8 @@ export type ProjectMargins = {
   otherCost: number;
   otherRevenue: number;
   otherMargin: number;
+  /** Architect/landmeting/vergunning binnen otherCost; zit in otherRevenue tegen kostprijs. */
+  permitCost: number;
 
   /* Totalen */
   /** Alles bij elkaar door te belasten: uren + inkoop + gefactureerde producten. */
@@ -154,6 +156,8 @@ export function deriveProjectMargins(i: {
   purchaseMarginPct?: number | null;
   /** Services, equipment hire and other execution costs remain separate from building materials. */
   otherCost?: number;
+  /** Deel van otherCost voor architect, landmeting en vergunning: tegen kostprijs, zonder opslag. */
+  permitCost?: number;
 }): ProjectMargins {
   // Bewaar de bestaande begrenzing voor instelbare projectopslagen.
   const laborPct = clampPct(i.laborMarginPct ?? DEFAULT_LABOR_MARGIN_PCT);
@@ -161,7 +165,8 @@ export function deriveProjectMargins(i: {
   const laborRevenue = round2(i.laborCost * (1 + laborPct / 100));
   const purchaseRevenue = round2(i.purchaseCost * (1 + purchasePct / 100));
   const otherCost = i.otherCost ?? 0;
-  const otherRevenue = round2(otherCost * (1 + purchasePct / 100));
+  const permitCost = round2(Math.min(Math.max(i.permitCost ?? 0, 0), Math.max(otherCost, 0)));
+  const otherRevenue = round2((otherCost - permitCost) * (1 + purchasePct / 100) + permitCost);
   const otherMargin = round2(otherRevenue - otherCost);
   const laborMargin = round2(laborRevenue - i.laborCost);
   const purchaseMargin = round2(purchaseRevenue - i.purchaseCost);
@@ -184,6 +189,7 @@ export function deriveProjectMargins(i: {
     otherCost,
     otherRevenue,
     otherMargin,
+    permitCost,
     totalRevenue: round2(laborRevenue + purchaseRevenue + otherRevenue + i.productRevenue),
     totalMargin: round2(laborMargin + purchaseMargin + otherMargin + productMargin),
     costToDate: round2(i.laborCost + i.purchaseCost + otherCost + i.productCost),

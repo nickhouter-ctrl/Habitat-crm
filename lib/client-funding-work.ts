@@ -23,7 +23,7 @@ export type ClientWorkRow = {
   date: string | null;
   /** Bij arbeid: laatste gewerkte dag van die week. */
   endDate?: string | null;
-  kind: "labor" | "laborInvoice" | "material" | "other";
+  kind: "labor" | "laborInvoice" | "material" | "other" | "permit";
   description: string;
   hours?: number;
   amount: number;
@@ -62,7 +62,8 @@ function purchaseLabel(p: PurchaseIn): string {
   const supplier = (p.supplier ?? "").trim();
   const ref = (p.reference ?? "").trim();
   const label = !ref ? supplier : ref.toLowerCase().includes(supplier.toLowerCase()) || !supplier ? ref : `${supplier} ${ref}`;
-  return clientCostLabel(label || "Factuur");
+  const out = clientCostLabel(label || "Factuur");
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
 /**
@@ -111,15 +112,20 @@ export function clientWorkRows(input: {
   }));
 
   // Materiaal en overige: per factuur/kostenpost, zelfde verdeling als de projectstand.
-  const goods: { date: string | null; description: string; material: number; other: number }[] = [
+  // Architect/landmeting/vergunning (permits) zitten in `other`, maar gaan tegen
+  // kostprijs en staan voor de klant los van de verbouwing.
+  const goods: { date: string | null; description: string; material: number; other: number; permits: number }[] = [
     ...input.purchases.map(p => ({ p: splitPurchaseCost(p), date: p.date ?? null, description: purchaseLabel(p) })),
     ...input.costs.map(c => ({ p: splitLooseCost(c), date: c.date ?? null, description: clientCostLabel(c.description) })),
-  ].map(x => ({ date: x.date ? String(x.date).slice(0, 10) : null, description: x.description, material: x.p.material, other: x.p.other }));
+  ].map(x => ({ date: x.date ? String(x.date).slice(0, 10) : null, description: x.description, material: x.p.material, other: x.p.other - x.p.permits, permits: x.p.permits }));
+  const permitRows = goods.filter(g => g.permits !== 0).map(g => ({ date: g.date, kind: "permit" as const, description: g.description, amount: cents(g.permits) / 100 }));
+  const permitTotal = permitRows.reduce((sum, r) => sum + cents(r.amount), 0) / 100;
   const material = allocate(goods.filter(g => g.material !== 0).map(g => ({ ...g, cost: g.material })), input.purchaseRevenue);
-  const other = allocate(goods.filter(g => g.other !== 0).map(g => ({ ...g, cost: g.other })), input.otherRevenue);
+  const other = allocate(goods.filter(g => g.other !== 0).map(g => ({ ...g, cost: g.other })), (cents(input.otherRevenue) - cents(permitTotal)) / 100);
   const goodsRows = [
     ...material.map(g => ({ date: g.date, kind: "material" as const, description: g.description, amount: g.amount })),
     ...other.map(g => ({ date: g.date, kind: "other" as const, description: g.description, amount: g.amount })),
+    ...permitRows,
   ];
 
   return [...labor, ...goodsRows].filter(r => r.amount !== 0)

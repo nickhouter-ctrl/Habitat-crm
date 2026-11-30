@@ -11,7 +11,7 @@ describe("customer advance statement", () => {
   }
   it("reconciles to the CRM balance, including the client price of work, and only exposes client amounts", () => {
     const { amounts, cover } = fixture();
-    expect(amounts).toEqual({ received: 10000, products: 3000, work: 7475, advanceCredit: 0, advanceCreditDescription: null, unpaidProducts: 0, remaining: -475, labor: 4600, materials: 2300, other: 575 });
+    expect(amounts).toEqual({ received: 10000, products: 3000, work: 7475, advanceCredit: 0, advanceCreditDescription: null, unpaidProducts: 0, permits: 0, remaining: -475, labor: 4600, materials: 2300, other: 575 });
     expect(amounts.received - amounts.products - amounts.work).toBe(cover.saldo);
     expect(amounts.labor + amounts.materials + amounts.other).toBe(amounts.work);
   });
