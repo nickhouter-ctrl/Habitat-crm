@@ -25,8 +25,8 @@ const GROUP_LABEL: Record<string, string> = {
 };
 
 type LaborRow = { name: string; cash: boolean; hours: string; cost: string };
-type PoRow = { supplier: string | null; currency: string | null; notes: string | null; items: unknown; subtotal: string | null; tax: string | null; total: string | null };
-type CostRow = { supplier: string | null; description: string; category: string; note: string | null; amountEur: string;
+type PoRow = { supplier: string | null; currency: string | null; notes: string | null; items: unknown; subtotal: string | null; tax: string | null; total: string | null; date: string | null; reference: string | null };
+type CostRow = { supplier: string | null; description: string; category: string; note: string | null; amountEur: string; date: string | null;
   source: (PoRow & { countAsLabor: boolean }) | null };
 
 export async function loadProjectCostBreakdown(projectId: string) {
@@ -38,9 +38,9 @@ export async function loadProjectCostBreakdown(projectId: string) {
       from time_entries t left join workers w on w.id = t.worker_id
       where t.project_id = ${projectId} and not (t.self_logged_at is not null and t.approved_at is null)
       group by 1, 2`),
-    db.execute<PoRow>(sql`select supplier, currency, notes, items, subtotal, tax, total from purchase_orders
+    db.execute<PoRow>(sql`select supplier, currency, notes, items, subtotal, tax, total, coalesce(order_date, created_at::date)::text as date, reference from purchase_orders
       where project_id = ${projectId} and not count_as_labor`),
-    db.execute<CostRow>(sql`select c.supplier, c.description, c.category, c.note, c.amount_eur as "amountEur",
+    db.execute<CostRow>(sql`select c.supplier, c.description, c.category, c.note, c.amount_eur as "amountEur", c.date::text as date,
         case when po.id is null then null else jsonb_build_object('supplier', po.supplier, 'notes', po.notes, 'items', po.items,
           'subtotal', po.subtotal, 'tax', po.tax, 'total', po.total, 'currency', po.currency, 'countAsLabor', po.count_as_labor) end as source
       from project_costs c left join purchase_orders po on po.id = c.purchase_order_id where c.project_id = ${projectId}`),
@@ -63,14 +63,20 @@ export async function loadProjectCostBreakdown(projectId: string) {
     const key = nameKey(who), cur = bySupplier.get(key);
     bySupplier.set(key, { name: nicerName(cur?.name, who), cost: r2((cur?.cost ?? 0) + v) });
   };
+  // Architect, landmeting en vergunning: apart, net als in het voorschotoverzicht (Nick 30-11-2026).
+  const permits: { date: string | null; who: string; what: string; cost: number }[] = [];
   for (const po of poRows) {
     const s = splitPurchaseCost(po as Parameters<typeof splitPurchaseCost>[0]);
-    add(po.supplier?.trim() || "Onbekende leverancier", s.material + s.other);
+    add(po.supplier?.trim() || "Onbekende leverancier", s.material + s.other - s.permits);
+    if (s.permits) permits.push({ date: po.date, who: nicerName(undefined, po.supplier?.trim() || "Onbekend"), what: po.reference?.trim() || "Factuur", cost: r2(s.permits) });
   }
   for (const c of costRows) {
     const s = splitLooseCost({ ...c, source: c.source as Parameters<typeof splitLooseCost>[0]["source"] });
-    add(c.supplier?.trim() || (c.category === "material" ? "Losse materiaalbonnen (geen leverancier)" : "Losse kosten (geen leverancier)"), s.material + s.other);
+    add(c.supplier?.trim() || (c.category === "material" ? "Losse materiaalbonnen (geen leverancier)" : "Losse kosten (geen leverancier)"), s.material + s.other - s.permits);
+    if (s.permits) permits.push({ date: c.date, who: nicerName(undefined, c.supplier?.trim() || "Onbekend"), what: c.description, cost: r2(s.permits) });
   }
+  permits.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+  const permitTotal = r2(permits.reduce((s, p) => s + p.cost, 0));
   const suppliers = [...bySupplier.values()].sort((a, b) => b.cost - a.cost);
 
   const products = current.own.breakdown.filter((b) => Math.abs(b.booked) >= 0.01)
@@ -82,14 +88,18 @@ export async function loadProjectCostBreakdown(projectId: string) {
   const materialTotal = r2(suppliers.reduce((s, x) => s + x.cost, 0));
   const productTotal = r2(products.reduce((s, p) => s + p.cost, 0));
   // Controle tegen de projectstand (zelfde bron); afwijking als aparte regel.
-  const expected = r2(current.margins.purchaseCost + current.margins.otherCost);
+  const expected = r2(current.margins.purchaseCost + current.margins.otherCost - permitTotal);
   const reconcile = r2(expected - materialTotal);
+  const received = r2(current.cover.totalReceived);
+  const inclProducts = r2(laborTotal + materialTotal + reconcile + permitTotal + productTotal);
   return {
     labor, laborTotal, laborHours: labor.reduce((s, l) => s + l.hours, 0),
     suppliers, materialTotal: r2(materialTotal + reconcile), reconcile,
+    permits, permitTotal,
     products, productTotal,
-    exclProducts: r2(laborTotal + materialTotal + reconcile),
-    inclProducts: r2(laborTotal + materialTotal + reconcile + productTotal),
+    exclProducts: r2(laborTotal + materialTotal + reconcile + permitTotal),
+    inclProducts,
+    received, difference: r2(received - inclProducts),
   };
 }
 
@@ -101,6 +111,21 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
   const E = formatEUR, H = (n: number) => n.toLocaleString("nl-NL", { maximumFractionDigits: 1 });
   const tables: ReportTable[] = [
     {
+      title: "Ontvangen tegenover echt uitgegeven",
+      subtitle: "Alles wat de klant heeft betaald (ex. btw) tegenover wat wij er echt aan hebben uitgegeven. Architect en vergunning staan apart: dat zijn extra kosten naast de bouw.",
+      columns: [{ header: "Omschrijving", flex: 4 }, { header: "Bedrag", flex: 1.5, align: "right" }],
+      rows: [
+        ["Totaal ontvangen van de klant", E(b.received)],
+        ["Arbeid", E(b.laborTotal)],
+        ["Materialen en diensten (verbouwing)", E(b.materialTotal)],
+        ["Architect en vergunning (extra kosten)", E(b.permitTotal)],
+        ["Kozijnen en eigen producten", E(b.productTotal)],
+        ["Totaal echt uitgegeven", E(b.inclProducts)],
+        [b.difference >= 0 ? "Over: ontvangen min uitgegeven" : "Voorgeschoten: uitgegeven min ontvangen", E(Math.abs(b.difference))],
+      ],
+      emphasizeRow: (r) => r === 5 || r === 6,
+    },
+    {
       title: "1. Arbeid per arbeider of ploeg",
       subtitle: "Tegen wat de arbeider echt kreeg (werkelijk betaald tarief), niet het doorberekende tarief.",
       columns: [{ header: "Arbeider / ploeg", flex: 4 }, { header: "Uren", flex: 1, align: "right" }, { header: "Kosten", flex: 1.5, align: "right" }],
@@ -109,7 +134,7 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
     },
     {
       title: "2. Materialen en diensten per leverancier",
-      subtitle: "Bouwmaterialen, inkoop derden, architect, onderaannemers, huur en vervoer. Zonder kozijnen en eigen producten.",
+      subtitle: "Bouwmaterialen, inkoop derden, onderaannemers, huur en vervoer. Zonder architect en vergunning (zie hieronder) en zonder kozijnen en eigen producten.",
       columns: [{ header: "Leverancier", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [...b.suppliers.map((s) => [s.name, E(s.cost)]),
         ...(Math.abs(b.reconcile) >= 0.01 ? [["Afronding / toerekening", E(b.reconcile)]] : []),
@@ -117,29 +142,38 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
       emphasizeRow: (r) => r === b.suppliers.length + (Math.abs(b.reconcile) >= 0.01 ? 1 : 0),
     },
     {
-      title: "3. Kozijnen en eigen producten",
+      title: "3. Architect en vergunning (extra kosten)",
+      subtitle: "Architect, landmeting en vergunning. Geen bouwkosten; worden tegen kostprijs doorbelast.",
+      columns: [{ header: "Datum", flex: 1.1 }, { header: "Partij", flex: 2.2 }, { header: "Omschrijving", flex: 3.4 }, { header: "Kosten", flex: 1.4, align: "right" }],
+      rows: [...b.permits.map((p) => [p.date ? `${p.date.slice(8, 10)}-${p.date.slice(5, 7)}-${p.date.slice(0, 4)}` : "-", p.who, p.what, E(p.cost)]),
+        ["", "Totaal architect en vergunning", "", E(b.permitTotal)]],
+      emphasizeRow: (r) => r === b.permits.length,
+      emptyText: "Geen kosten voor architect of vergunning geboekt.",
+    },
+    {
+      title: "4. Kozijnen en eigen producten",
       columns: [{ header: "Productgroep", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [...b.products.map((p) => [p.name, E(p.cost)]), ["Totaal kozijnen en eigen producten", E(b.productTotal)]],
       emphasizeRow: (r) => r === b.products.length,
       emptyText: "Geen eigen producten geboekt.",
     },
     {
-      title: "4. Totaal",
+      title: "5. Totaal",
       columns: [{ header: "Omschrijving", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
-      rows: [["Arbeid", E(b.laborTotal)], ["Materialen en diensten", E(b.materialTotal)],
+      rows: [["Arbeid", E(b.laborTotal)], ["Materialen en diensten", E(b.materialTotal)], ["Architect en vergunning", E(b.permitTotal)],
         ["Totaal zonder kozijnen en eigen producten", E(b.exclProducts)], ["Kozijnen en eigen producten", E(b.productTotal)],
         ["Totaal met kozijnen en eigen producten", E(b.inclProducts)]],
-      emphasizeRow: (r) => r === 2 || r === 4,
+      emphasizeRow: (r) => r === 3 || r === 5,
     },
   ];
   const buffer = await renderReportPdf({
     title: `${project.name}: kostenoverzicht intern`,
-    subtitle: "Wat het project ons tot nu toe echt heeft gekost · alleen intern · bedragen ex. btw",
+    subtitle: "Ontvangen tegenover wat het project ons tot nu toe echt heeft gekost · alleen intern · bedragen ex. btw",
     generatedAt: new Date(), typography: "readable",
     kpis: [
-      { label: "Zonder kozijnen en eigen producten", value: E(b.exclProducts) },
-      { label: "Met kozijnen en eigen producten", value: E(b.inclProducts) },
-      { label: "Uren", value: H(b.laborHours) },
+      { label: "Totaal ontvangen", value: E(b.received) },
+      { label: "Echt uitgegeven", value: E(b.inclProducts), hint: `waarvan architect en vergunning ${E(b.permitTotal)}` },
+      { label: b.difference >= 0 ? "Over" : "Voorgeschoten", value: E(Math.abs(b.difference)) },
     ],
     tables,
   });
