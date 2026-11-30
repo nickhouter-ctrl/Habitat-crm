@@ -23,7 +23,7 @@ export function clientFundingPayments(payments: ClientPaymentLike[]): ClientFund
 /** Explicit customer-facing projection: never pass costs, notes or profit to the PDF. */
 export function clientFundingAmounts(
   cover: Pick<AdvanceCover, "totalReceived" | "ownProductReceived" | "requiredRevenue" | "saldo" | "advanceCredit" | "advanceCreditDescription">,
-  margins: Pick<ProjectMargins, "laborRevenue" | "purchaseRevenue" | "otherRevenue">,
+  margins: Pick<ProjectMargins, "laborRevenue" | "purchaseRevenue" | "otherRevenue"> & { permitCost?: number },
   /** Verkoopwaarde van alle eigen producten (geleverd/gefactureerd). Zonder: oude saldo. */
   productValue?: number,
 ) {
@@ -42,7 +42,9 @@ export function clientFundingAmounts(
     remaining,
     labor: margins.laborRevenue,
     materials: margins.purchaseRevenue,
-    other: margins.otherRevenue,
+    // Architect/landmeting/vergunning: tegen kostprijs, los van de verbouwing.
+    other: Math.round((margins.otherRevenue - (margins.permitCost ?? 0)) * 100) / 100,
+    permits: Math.round((margins.permitCost ?? 0) * 100) / 100,
   };
 }
 
@@ -84,11 +86,26 @@ export function clientFundingReport(input: {
       emphasizeRow: row => last && row === rows.length,
     };
   });
-  const work = input.work ?? [];
-  if (work.length && work.reduce((sum, r) => sum + cents(r.amount), 0) !== cents(a.work)) {
+  const permits = a.permits ?? 0;
+  const renovation = (cents(a.work) - cents(permits)) / 100;
+  const allWork = input.work ?? [];
+  const work = allWork.filter(r => r.kind !== "permit");
+  const permitList = allWork.filter(r => r.kind === "permit");
+  if (allWork.length && work.reduce((sum, r) => sum + cents(r.amount), 0) !== cents(renovation)) {
     throw new Error("Work list does not reconcile with the project balance");
   }
-  const workKind = { labor: t("Arbeid (week)"), laborInvoice: t("Arbeid"), material: t("Bouwmaterialen"), other: t("Overige") };
+  if (allWork.length && permitList.reduce((sum, r) => sum + cents(r.amount), 0) !== cents(permits)) {
+    throw new Error("Permit list does not reconcile with the project balance");
+  }
+  const permitTables: ReportTable[] = permits > 0 && permitList.length ? [{
+    title: t("Extra kosten: architect en vergunning"),
+    subtitle: t("Kosten van architect, landmeting en vergunning. Dit zijn extra kosten naast de bouw: tegen kostprijs doorbelast, zonder opslag. Ex. btw."),
+    columns: [{ header: t("Datum"), flex: 1.1 }, { header: t("Omschrijving"), flex: 5.4 }, { header: t("Bedrag"), flex: 1.3, align: "right" }],
+    rows: [...permitList.map(r => [r.date ? dateFmt.format(new Date(`${r.date}T00:00:00Z`)) : "-", r.description, formatEUR(r.amount)]),
+      ["", t("Totaal extra kosten"), formatEUR(permits)]],
+    emphasizeRow: row => row === permitList.length,
+  }] : [];
+  const workKind: Record<ClientWorkRow["kind"], string> = { labor: t("Arbeid (week)"), laborInvoice: t("Arbeid"), material: t("Bouwmaterialen"), other: t("Overige"), permit: t("Architect en vergunning") };
   const workRows = work.map(r => [
     r.date ? dateFmt.format(new Date(`${r.date}T00:00:00Z`)) : "-",
     r.description,
@@ -101,7 +118,7 @@ export function clientFundingReport(input: {
       title: t(i === 0 ? "Afgeboekt werk per factuur en week" : "Afgeboekt werk per factuur en week (vervolg)"),
       subtitle: i === 0 ? t("Alle facturen en gewerkte weken van oud naar nieuw, ex. btw, zoals afgeboekt op uw project. Arbeid staat per week per ploeg.") : undefined,
       columns: [{ header: t("Datum"), flex: 1.1 }, { header: t("Omschrijving"), flex: 4 }, { header: t("Soort"), flex: 1.4 }, { header: t("Bedrag"), flex: 1.3, align: "right" }],
-      rows: [...rows, ...(last ? [["", t("Totaal afgeboekt werk"), "", formatEUR(a.work)]] : [])],
+      rows: [...rows, ...(last ? [["", t(permits > 0 ? "Totaal verbouwing" : "Totaal afgeboekt werk"), "", formatEUR(renovation)]] : [])],
       emphasizeRow: row => last && row === rows.length,
     };
   });
@@ -188,12 +205,13 @@ export function clientFundingReport(input: {
         rows: [
           [t("Totaal ontvangen"), formatEUR(a.received)],
           [t("Af: ontvangen voor producten"), formatEUR(a.products)],
-          [t("Afgeboekt werk"), formatEUR(a.work)],
+          [t(permits > 0 ? "Afgeboekt werk verbouwing" : "Afgeboekt werk"), formatEUR(renovation)],
+          ...(permits > 0 ? [[t("Extra kosten: architect en vergunning"), formatEUR(permits)]] : []),
           ...(a.advanceCredit > 0 ? [[t(a.advanceCreditDescription ?? "Tegoed toegevoegd aan voorschotruimte"), `+ ${formatEUR(a.advanceCredit)}`]] : []),
           ...(a.unpaidProducts > 0 ? [[t("Geleverde producten, nog niet betaald"), formatEUR(a.unpaidProducts)]] : []),
           [t("Resterend voorschot"), formatEUR(a.remaining)],
         ],
-        emphasizeRow: i => i === 3 + (a.advanceCredit > 0 ? 1 : 0) + (a.unpaidProducts > 0 ? 1 : 0),
+        emphasizeRow: i => i === 3 + (permits > 0 ? 1 : 0) + (a.advanceCredit > 0 ? 1 : 0) + (a.unpaidProducts > 0 ? 1 : 0),
       },
       ...paymentTables,
       ...productTables,
@@ -205,11 +223,12 @@ export function clientFundingReport(input: {
           [t("Arbeid"), formatEUR(a.labor)],
           [t("Bouwmaterialen"), formatEUR(a.materials)],
           [t("Overige werkzaamheden en diensten"), formatEUR(a.other)],
-          [t("Totaal afgeboekt werk"), formatEUR(a.work)],
+          [t(permits > 0 ? "Totaal verbouwing" : "Totaal afgeboekt werk"), formatEUR(renovation)],
         ],
         emphasizeRow: i => i === 3,
       },
       ...workTables,
+      ...permitTables,
       ...deliveredTables,
       {
         title: t("Toelichting"),

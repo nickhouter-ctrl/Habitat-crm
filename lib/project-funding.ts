@@ -36,7 +36,7 @@ export async function loadProjectFunding(projectId?:string, includeClosed = fals
         where d.project_id=p.id),'[]'::jsonb) docs,
       coalesce((select jsonb_agg(jsonb_build_object('supplier',po.supplier,'currency',po.currency,'notes',po.notes,'items',po.items,
         'subtotal',po.subtotal,'tax',po.tax,'total',po.total,'date',coalesce(po.order_date,po.created_at::date),'reference',po.reference)) from purchase_orders po where po.project_id=p.id and not po.count_as_labor),'[]'::jsonb) purchases,
-      coalesce((select jsonb_agg(jsonb_build_object('description',c.description,'category',c.category,'note',c.note,'amountEur',c.amount_eur,'date',c.date,
+      coalesce((select jsonb_agg(jsonb_build_object('description',c.description,'category',c.category,'note',c.note,'supplier',c.supplier,'amountEur',c.amount_eur,'date',c.date,
         'source',case when po.id is null then null else jsonb_build_object('supplier',po.supplier,'notes',po.notes,'items',po.items,'countAsLabor',po.count_as_labor) end))
         from project_costs c left join purchase_orders po on po.id=c.purchase_order_id where c.project_id=p.id),'[]'::jsonb) costs,
       coalesce((select jsonb_agg(jsonb_build_object('name',d.product_name,'productId',d.product_id,'description',d.sku,'category','eigen_producten',
@@ -61,7 +61,7 @@ export async function loadProjectFunding(projectId?:string, includeClosed = fals
     own.totalRevenue += Number(p.extraRevenue);
     own.cost += Number(p.extraCost);
     own.bookedCost += Number(p.extraCost);
-    const margins=deriveProjectMargins({laborCost:Number(p.labor),purchaseCost:costs.material,otherCost:costs.other,
+    const margins=deriveProjectMargins({laborCost:Number(p.labor),purchaseCost:costs.material,otherCost:costs.other,permitCost:costs.permits,
       productCost:own.cost,productRevenue:own.revenue,uncostedProductRevenue:own.uncosted,
       laborMarginPct:p.laborPct==null?null:Number(p.laborPct),purchaseMarginPct:p.purchasePct==null?null:Number(p.purchasePct)});
     // Openstaand ex. btw, zonder facturen die met een creditnota volledig zijn teruggedraaid.

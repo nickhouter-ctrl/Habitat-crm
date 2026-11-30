@@ -329,7 +329,7 @@ export async function verzamelWeekcontrole(): Promise<Weekcontrole> {
     p.liquideOntvangen = receipts.liquidReceived;
     const workCost = Math.round((p.arbeid + p.inkoop + p.losse) * 100) / 100;
     p.liquideRuimte = Math.round((receipts.liquidReceived - workCost) * 100) / 100;
-    const margins=deriveProjectMargins({laborCost:p.arbeid,purchaseCost:streams.material,otherCost:streams.other,
+    const margins=deriveProjectMargins({laborCost:p.arbeid,purchaseCost:streams.material,otherCost:streams.other,permitCost:streams.permits,
       productRevenue:0,productCost:0,laborMarginPct:p.laborPct,purchaseMarginPct:p.purchasePct});
     const cover=deriveAdvanceCover({laborCost:p.arbeid,purchaseCost:streams.material+streams.other,coverReceivedEx:receipts.liquidReceived,
       ownProductReceivedEx:receipts.ownProductReceived,ownProductCost:p.eigenKost,requiredRevenue:margins.totalRevenue});

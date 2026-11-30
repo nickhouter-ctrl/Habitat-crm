@@ -376,6 +376,12 @@ const rows: [string, string, string][] = [
   ["Nog niet betaald", "Not yet paid", "Pendiente de pago"],
   ["Geleverde producten, nog niet betaald", "Products supplied, not yet paid", "Productos suministrados, pendientes de pago"],
   ["Geleverde producten die nog niet betaald zijn, staan tegen verkoopprijs in het saldo en worden per product gespecificeerd.", "Products supplied but not yet paid are included in the balance at sales price and are listed per product.", "Los productos suministrados y aún no pagados se incluyen en el saldo a precio de venta y se detallan por producto."],
+  ["Architect en vergunning", "Architect and permits", "Arquitecto y licencias"],
+  ["Extra kosten: architect en vergunning", "Additional costs: architect and permits", "Costes adicionales: arquitecto y licencias"],
+  ["Totaal extra kosten", "Total additional costs", "Total costes adicionales"],
+  ["Kosten van architect, landmeting en vergunning. Dit zijn extra kosten naast de bouw: tegen kostprijs doorbelast, zonder opslag. Ex. btw.", "Architect, survey and permit costs. These are additional costs alongside the construction: passed on at cost, without mark-up. Excluding VAT.", "Costes de arquitecto, topografía y licencias. Son costes adicionales a la obra: repercutidos a precio de coste, sin margen. Sin IVA."],
+  ["Afgeboekt werk verbouwing", "Renovation work charged", "Trabajo de reforma descontado"],
+  ["Totaal verbouwing", "Total renovation", "Total reforma"],
   ["Berichten en taken voor collega’s", "Messages and tasks for colleagues", "Mensajes y tareas para compañeros"],
 ];
 
