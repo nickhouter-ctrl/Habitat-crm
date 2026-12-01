@@ -1,6 +1,23 @@
 import type { Dictionary } from "@/lib/i18n";
 
 const rows: [string, string, string][] = [
+  ["Contactmoment", "Contact", "Contacto"],
+  ["Contactmoment vastleggen", "Log contact", "Registrar contacto"],
+  ["Hoe", "How", "Cómo"],
+  ["Gebeld", "Called", "Llamada"],
+  ["Uitkomst", "Outcome", "Resultado"],
+  ["Opnieuw opvolgen op", "Follow up again on", "Volver a contactar el"],
+  ["Vastleggen", "Save", "Guardar"],
+  ["Bewaren…", "Saving…", "Guardando…"],
+  ["Mijn contacten", "My contacts", "Mis contactos"],
+  ["Geen gehoor", "No answer", "No contesta"],
+  ["Gesprek gehad", "Spoke with them", "Hemos hablado"],
+  ["Wil verkooppunt worden", "Wants to become a stockist", "Quiere ser punto de venta"],
+  ["Heeft een project", "Has a project", "Tiene un proyecto"],
+  ["Afspraak gemaakt", "Appointment made", "Cita concertada"],
+  ["Wat wil de klant? Project, m², plaats, verkooppunt…", "What does the customer want? Project, m², location, stockist…", "¿Qué quiere el cliente? Proyecto, m², lugar, punto de venta…"],
+  ["Leeg bij \"Geen gehoor\" = over twee dagen. Bij \"Afspraak gemaakt\" opent daarna de afspraakplanner.", "Empty with \"No answer\" = in two days. With \"Appointment made\" the appointment planner opens next.", "Vacío con \"No contesta\" = en dos días. Con \"Cita concertada\" se abre después el planificador de citas."],
+  ["Het contactmoment kon niet worden bewaard. Probeer opnieuw.", "The contact could not be saved. Please try again.", "No se pudo guardar el contacto. Inténtalo de nuevo."],
   ["Zonder korting", "Without discount", "Sin descuento"],
   ["Netto (ex.)", "Net (excl.)", "Neto (sin IVA)"],
   ["Totaal zonder korting", "Total before discount", "Total sin descuento"],
