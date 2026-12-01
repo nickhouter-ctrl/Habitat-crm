@@ -5,6 +5,7 @@ import { products } from "@/lib/db/schema";
 import { computeKitStock, getReservedStockByProduct, type KitComponent } from "@/lib/stock";
 import { renderProductStockCatalog, type StockCatalogItem } from "@/lib/product-stock-catalog-pdf";
 import { weigerRoute } from "@/lib/auth/guards";
+import { sizeIsProductFormat } from "@/lib/size-stock";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -83,6 +84,9 @@ export async function GET(request: Request) {
     // additionalSizes; list only variants that currently have stock.
     const sizes = row.additionalSizes as Array<{ sku: string; label: string; priceEur?: number | null; stockQty?: number | null; imageUrl?: string | null }> | null;
     for (const size of sizes ?? []) {
+      // De maat van het eigen formaat ís de productvoorraad (hierboven al getoond);
+      // het getal op de maat loopt achter, want boekingen muteren alleen het product.
+      if (sizeIsProductFormat(size.label, row.widthMm, row.heightMm)) continue;
       const qty = Math.max(0, Number(size.stockQty ?? 0));
       if (!qty) continue;
       items.push({ name, sku: size.sku || row.sku, category: row.category, unit: row.unit, quantity: qty, price: size.priceEur == null ? (row.priceEur == null ? null : Number(row.priceEur)) : Number(size.priceEur), vatRate: row.vatRate ?? 21, image: null, dimensions: size.label || dims });
