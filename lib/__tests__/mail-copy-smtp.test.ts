@@ -19,11 +19,11 @@ afterEach(() => vi.unstubAllEnvs());
 describe('vaste CC-afspraak op het SMTP-pad', () => {
   it('vervangt ook bij direct sendMail alle extra BCC door de twee CC-adressen', async () => {
     await sendMail({ to: 'klant@example.com', subject: 'Beurs', text: 'Hoi', bcc: 'hans@habitat-one.com, extra@example.com', copyPolicy: 'nick-frederique' });
-    expect(m.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'klant@example.com', cc: 'nick@habitat-one.com, frederique@habitat-one.com', bcc: undefined }));
+    expect(m.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'klant@example.com', cc: 'nick@habitat-one.com, frederique@habitat-one.com, hi@habitat-one.com', bcc: undefined }));
   });
   it('behoudt de CC-afspraak wanneer sendEmail aan SMTP overdraagt', async () => {
     expect((await sendEmail({ to: 'klant@example.com', subject: 'Beurs', html: '<p>Hoi</p>', copyPolicy: 'nick-frederique' })).sent).toBe(true);
-    expect(m.send).toHaveBeenCalledWith(expect.objectContaining({ cc: 'nick@habitat-one.com, frederique@habitat-one.com', bcc: undefined }));
+    expect(m.send).toHaveBeenCalledWith(expect.objectContaining({ cc: 'nick@habitat-one.com, frederique@habitat-one.com, hi@habitat-one.com', bcc: undefined }));
   });
   it('voegt geen kopie toe aan een persoonlijke inlogmail', async () => {
     await sendEmail({ to: 'nick@habitat-one.com', subject: 'Persoonlijk', html: '<p>inloglink</p>', noCompanyBcc: true });
@@ -32,8 +32,9 @@ describe('vaste CC-afspraak op het SMTP-pad', () => {
   it('behoudt de bestaande standaardkopieën voor andere mails', async () => {
     await sendEmail({ to: 'leverancier@example.com', subject: 'Levering', html: '<p>Hoi</p>' });
     const args = m.send.mock.calls[0][0];
-    expect(args.cc).toBeUndefined();
-    expect(args.bcc).toContain('hi@habitat-one.com');
+    // Nick 01-12-2026: hi@ zichtbaar in CC i.p.v. verborgen in BCC.
+    expect(args.cc).toBe('hi@habitat-one.com');
+    expect(args.bcc).not.toContain('hi@habitat-one.com');
     expect(args.bcc).toContain('hans@habitat-one.com');
   });
   it('filtert systeemmeldingen op beide SMTP-ingangen, ook bij oude env en displaynamen', async () => {
