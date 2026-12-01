@@ -57,21 +57,30 @@ export async function loadProjectCostBreakdown(projectId: string) {
   const labor = [...byWorker.values()].map((w) => ({ name: `${w.base}${w.cash ? " (contant)" : ""}`, hours: w.hours, cost: w.cost }))
     .filter((l) => l.cost !== 0 || l.hours !== 0).sort((a, b) => b.cost - a.cost);
 
+  // Architect, landmeting en vergunning apart: die gaan tegen kostprijs naar de
+  // klant en staan ook in het voorschotoverzicht los van de verbouwing.
   const bySupplier = new Map<string, { name: string; cost: number }>();
-  const add = (who: string, v: number) => {
+  const byPermit = new Map<string, { name: string; cost: number }>();
+  const add = (map: typeof bySupplier, who: string, v: number) => {
     if (!v) return;
-    const key = nameKey(who), cur = bySupplier.get(key);
-    bySupplier.set(key, { name: nicerName(cur?.name, who), cost: r2((cur?.cost ?? 0) + v) });
+    const key = nameKey(who), cur = map.get(key);
+    map.set(key, { name: nicerName(cur?.name, who), cost: r2((cur?.cost ?? 0) + v) });
+  };
+  const addSplit = (who: string, s: { material: number; other: number; permits: number }) => {
+    add(bySupplier, who, r2(s.material + s.other - s.permits));
+    add(byPermit, who, s.permits);
   };
   for (const po of poRows) {
-    const s = splitPurchaseCost(po as Parameters<typeof splitPurchaseCost>[0]);
-    add(po.supplier?.trim() || "Onbekende leverancier", s.material + s.other);
+    addSplit(po.supplier?.trim() || "Onbekende leverancier", splitPurchaseCost(po as Parameters<typeof splitPurchaseCost>[0]));
   }
   for (const c of costRows) {
     const s = splitLooseCost({ ...c, source: c.source as Parameters<typeof splitLooseCost>[0]["source"] });
-    add(c.supplier?.trim() || (c.category === "material" ? "Losse materiaalbonnen (geen leverancier)" : "Losse kosten (geen leverancier)"), s.material + s.other);
+    // Zonder leverancier: de omschrijving zegt meer ("Architect — Estudios Previos").
+    const fallback = s.permits ? c.description.trim() : c.category === "material" ? "Losse materiaalbonnen (geen leverancier)" : "Losse kosten (geen leverancier)";
+    addSplit(c.supplier?.trim() || fallback, s);
   }
-  const suppliers = [...bySupplier.values()].sort((a, b) => b.cost - a.cost);
+  const suppliers = [...bySupplier.values()].filter((x) => Math.abs(x.cost) >= 0.01).sort((a, b) => b.cost - a.cost);
+  const permits = [...byPermit.values()].filter((x) => Math.abs(x.cost) >= 0.01).sort((a, b) => b.cost - a.cost);
 
   const products = current.own.breakdown.filter((b) => Math.abs(b.booked) >= 0.01)
     .map((b) => ({ name: GROUP_LABEL[b.group] ?? b.label ?? "Overig product", group: b.group, cost: r2(b.booked) }));
@@ -80,16 +89,21 @@ export async function loadProjectCostBreakdown(projectId: string) {
 
   const laborTotal = r2(labor.reduce((s, l) => s + l.cost, 0));
   const materialTotal = r2(suppliers.reduce((s, x) => s + x.cost, 0));
+  const permitTotal = r2(permits.reduce((s, x) => s + x.cost, 0));
   const productTotal = r2(products.reduce((s, p) => s + p.cost, 0));
   // Controle tegen de projectstand (zelfde bron); afwijking als aparte regel.
-  const expected = r2(current.margins.purchaseCost + current.margins.otherCost);
+  const expectedPermits = r2(current.margins.permitCost);
+  const permitReconcile = r2(expectedPermits - permitTotal);
+  const expected = r2(current.margins.purchaseCost + current.margins.otherCost - expectedPermits);
   const reconcile = r2(expected - materialTotal);
+  const work = r2(laborTotal + materialTotal + reconcile);
   return {
     labor, laborTotal, laborHours: labor.reduce((s, l) => s + l.hours, 0),
     suppliers, materialTotal: r2(materialTotal + reconcile), reconcile,
+    permits, permitTotal: r2(permitTotal + permitReconcile), permitReconcile,
     products, productTotal,
-    exclProducts: r2(laborTotal + materialTotal + reconcile),
-    inclProducts: r2(laborTotal + materialTotal + reconcile + productTotal),
+    exclProducts: r2(work + permitTotal + permitReconcile),
+    inclProducts: r2(work + permitTotal + permitReconcile + productTotal),
   };
 }
 
@@ -98,6 +112,7 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
   if (!project) return null;
   const b = await loadProjectCostBreakdown(projectId);
   if (!b) return null;
+  const has = (n: number) => Math.abs(n) >= 0.01;
   const E = formatEUR, H = (n: number) => n.toLocaleString("nl-NL", { maximumFractionDigits: 1 });
   const tables: ReportTable[] = [
     {
@@ -109,27 +124,37 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
     },
     {
       title: "2. Materialen en diensten per leverancier",
-      subtitle: "Bouwmaterialen, inkoop derden, architect, onderaannemers, huur en vervoer. Zonder kozijnen en eigen producten.",
+      subtitle: "Bouwmaterialen, inkoop derden, onderaannemers, huur en vervoer. Zonder architect/vergunning, kozijnen en eigen producten.",
       columns: [{ header: "Leverancier", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [...b.suppliers.map((s) => [s.name, E(s.cost)]),
-        ...(Math.abs(b.reconcile) >= 0.01 ? [["Afronding / toerekening", E(b.reconcile)]] : []),
+        ...(has(b.reconcile) ? [["Afronding / toerekening", E(b.reconcile)]] : []),
         ["Totaal materialen en diensten", E(b.materialTotal)]],
-      emphasizeRow: (r) => r === b.suppliers.length + (Math.abs(b.reconcile) >= 0.01 ? 1 : 0),
+      emphasizeRow: (r) => r === b.suppliers.length + (has(b.reconcile) ? 1 : 0),
     },
     {
-      title: "3. Kozijnen en eigen producten",
+      title: "3. Architect, landmeting en vergunning",
+      subtitle: "Tegen kostprijs doorbelast, los van de verbouwing (zoals in het voorschotoverzicht).",
+      columns: [{ header: "Leverancier", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
+      rows: [...b.permits.map((s) => [s.name, E(s.cost)]),
+        ...(has(b.permitReconcile) ? [["Afronding / toerekening", E(b.permitReconcile)]] : []),
+        ["Totaal architect, landmeting en vergunning", E(b.permitTotal)]],
+      emphasizeRow: (r) => r === b.permits.length + (has(b.permitReconcile) ? 1 : 0),
+    },
+    {
+      title: "4. Kozijnen en eigen producten",
       columns: [{ header: "Productgroep", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [...b.products.map((p) => [p.name, E(p.cost)]), ["Totaal kozijnen en eigen producten", E(b.productTotal)]],
       emphasizeRow: (r) => r === b.products.length,
       emptyText: "Geen eigen producten geboekt.",
     },
     {
-      title: "4. Totaal",
+      title: "5. Totaal",
       columns: [{ header: "Omschrijving", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [["Arbeid", E(b.laborTotal)], ["Materialen en diensten", E(b.materialTotal)],
+        ["Architect, landmeting en vergunning", E(b.permitTotal)],
         ["Totaal zonder kozijnen en eigen producten", E(b.exclProducts)], ["Kozijnen en eigen producten", E(b.productTotal)],
         ["Totaal met kozijnen en eigen producten", E(b.inclProducts)]],
-      emphasizeRow: (r) => r === 2 || r === 4,
+      emphasizeRow: (r) => r === 3 || r === 5,
     },
   ];
   const buffer = await renderReportPdf({
