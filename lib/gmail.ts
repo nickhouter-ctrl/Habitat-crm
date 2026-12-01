@@ -7,7 +7,7 @@ import { simpleParser, type ParsedMail, type AddressObject } from "mailparser";
 import nodemailer, { type Transporter } from "nodemailer";
 import { gmailAuthenticatedSender } from "@/lib/mail-sender-auth";
 
-import { copyPolicyCc, systemMailAddresses, withMandatoryBcc, type MailCopyPolicy, type SystemMailScope } from "@/lib/mail-bcc";
+import { copyPolicyCc, metBedrijfsCc, systemMailAddresses, withMandatoryBcc, type MailCopyPolicy, type SystemMailScope } from "@/lib/mail-bcc";
 
 const HOST_IMAP = "imap.gmail.com";
 const HOST_SMTP = "smtp.gmail.com";
@@ -345,11 +345,16 @@ export async function sendMail(args: {
   const rawBcc = args.copyPolicy ? undefined : args.noCompanyBcc ? args.bcc : withMandatoryBcc(args.bcc, to, args.interneMelding);
   const account = args.account ?? getCreds();
   const t = createSmtpTransporter(account);
-  const info = await t.sendMail({
-    from: `${args.fromName?.trim() || "Habitat One"} <${account.user}>`,
+  const kopie = metBedrijfsCc({
     to,
     cc: args.interneMelding ? systemMailAddresses(rawCc, scope) : rawCc,
     bcc: args.interneMelding ? systemMailAddresses(rawBcc, scope) : rawBcc,
+  }, args);
+  const info = await t.sendMail({
+    from: `${args.fromName?.trim() || "Habitat One"} <${account.user}>`,
+    to,
+    cc: kopie.cc,
+    bcc: kopie.bcc,
     subject: args.subject,
     text: args.text,
     html: args.html,
