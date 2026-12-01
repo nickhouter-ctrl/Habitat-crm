@@ -141,7 +141,7 @@ export const MODULES: ModuleDef[] = [
  * Modules met een persoonlijke ledenlijst: de rol zegt het niet, het
  * e-mailadres wel.
  *
- * De actielijst is intern teamwerk van vier mensen (keuze Nick 18-11-2026).
+ * De actielijst is intern teamwerk van een vast groepje (keuze Nick 18-11-2026; Frank erbij 01-12-2026).
  * Rollen helpen daar niet: Teresa en Daan zijn beheerder, en beheerder mag
  * normaal bij alles. Vandaar deze lijst, in code en niet in de database, om
  * dezelfde redenen als `ROLE_MODULES` hierboven: de edge-laag kan geen
@@ -150,7 +150,7 @@ export const MODULES: ModuleDef[] = [
  * Een module zonder ledenlijst blijft zuiver op rol werken.
  */
 const LEDENLIJSTEN: Partial<Record<ModuleKey, readonly string[]>> = {
-  actielijst: ["nick@habitat-one.com", "frederique@habitat-one.com", "hans@habitat-one.com", "hi@habitat-one.com"],
+  actielijst: ["nick@habitat-one.com", "frederique@habitat-one.com", "hans@habitat-one.com", "hi@habitat-one.com", "frank@habitat-one.com"],
 };
 
 export function heeftLedenlijst(key: ModuleKey): boolean {
