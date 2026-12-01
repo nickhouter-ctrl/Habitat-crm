@@ -31,6 +31,7 @@ import { FOLLOWUP_DONE, FOLLOWUP_REOPENED, followupCheckInput } from "@/lib/foll
 import { followupCompletionFilter } from "@/lib/followup-checklist-data";
 import { createFollowupDownloadToken } from "@/lib/followup-download-link";
 import { crmUrl } from "@/lib/crm-url";
+import { CONTACTMOMENT_PREFIX, UITKOMSTEN, contactmomentInput, volgendeOpvolging } from "@/lib/contactmoment";
 /**
  * Een bewaard concept, zoals de controlepopup het laat zien.
  *
@@ -275,4 +276,47 @@ export async function restoreFollowup(_:Result,fd:FormData):Promise<Result>{
   await tx.update(contacts).set({tags:(c.tags??[]).filter(tag=>tag!==FOLLOWUP_EXCLUDED),updatedAt:new Date()}).where(eq(contacts.id,id));
   await tx.insert(activities).values({contactId:id,type:'note',subject:FOLLOWUP_REOPENED,body:'Opvolging bewust hervat. Leg een nieuwe volgende actie vast.',authorId:user.id});
  });refresh(id);return {success:'Opvolging hervat. Leg een volgende actie en verantwoordelijke vast.'};}catch(e){return failure(e);}
+}
+
+/**
+ * Contactmoment vanuit de opvolglijst (bellen/WhatsApp/mail, één voor één).
+ * Legt het gesprek vast, vinkt de huidige opvolging af en zet — waar nodig —
+ * een nieuwe opvolgdatum voor de verantwoordelijke. Zie lib/contactmoment.ts.
+ */
+export async function logContactmoment(_:Result,fd:FormData):Promise<Result&{afspraak?:string}>{
+  const user=await requireModule('klantopvolging');
+  if(!heeftCap(user.role,'schrijven'))return{error:'Je mag de opvolging niet wijzigen.'};
+  try{
+    const d=contactmomentInput.parse({contactId:fd.get('contactId'),uitkomst:fd.get('uitkomst'),kanaal:fd.get('kanaal')||undefined,notitie:fd.get('notitie')??'',opnieuwOp:fd.get('opnieuwOp')??''});
+    const label=UITKOMSTEN[d.uitkomst],kanaal={telefoon:'Telefoon',whatsapp:'WhatsApp',mail:'Mail'}[d.kanaal];
+    await db.transaction(async tx=>{
+      const [c]=await tx.select({id:contacts.id}).from(contacts).where(eq(contacts.id,d.contactId)).for('update');
+      if(!c)throw new InputError('Contact niet gevonden.');
+      const now=new Date(),today=now.toLocaleDateString('sv-SE',{timeZone:'Europe/Madrid'});
+      const volgende=volgendeOpvolging(d.uitkomst,d.opnieuwOp,today);
+      await tx.insert(activities).values({contactId:d.contactId,type:d.kanaal==='mail'?'email':'call',subject:`${CONTACTMOMENT_PREFIX}${label}`,body:[`${kanaal} · ${label}`,d.notitie].filter(Boolean).join('\n\n'),authorId:user.id,completedAt:now,createdAt:now,updatedAt:now});
+      await tx.update(contacts).set({lastContactedAt:now,updatedAt:now}).where(eq(contacts.id,d.contactId));
+      const [old]=await tx.select().from(partnerProfiles).where(eq(partnerProfiles.contactId,d.contactId)).for('update');
+      const owner=old?.ownerId??user.id;
+      const profiel={
+        ownerId:owner,
+        stage:old?.active?'active' as const:d.uitkomst==='geen-interesse'?'stopped' as const:d.uitkomst==='geen-gehoor'&&(!old||old.stage==='new')?'new' as const:(!old||old.stage==='new'||old.stage==='contacted')&&d.uitkomst!=='geen-gehoor'?'discussion' as const:old.stage,
+        ...(d.uitkomst==='verkooppunt'&&(!old||old.interest==='unknown'||old.interest==='not_interested')?{interest:'interested' as const}:{}),
+        ...(d.uitkomst==='geen-interesse'&&old?.interest==='unknown'?{interest:'not_interested' as const}:{}),
+        nextAction:volgende?`Opnieuw contact (${label.toLowerCase()})`:null,nextActionOn:volgende,
+        version:(old?.version??0)+1,updatedAt:now,
+      };
+      await tx.insert(partnerProfiles).values({contactId:d.contactId,...profiel}).onConflictDoUpdate({target:partnerProfiles.contactId,set:profiel});
+      // Afvinken: de klant is gesproken. Met een opvolgdatum komt hij op die dag vanzelf terug.
+      await tx.insert(activities).values({contactId:d.contactId,type:'note',subject:FOLLOWUP_DONE,body:`Contactmoment: ${label}.`,authorId:user.id,createdAt:new Date(now.getTime()+1),updatedAt:now});
+      const [task]=await tx.select().from(activities).where(and(eq(activities.contactId,d.contactId),eq(activities.type,'task'),inArray(activities.subject,['Opvolging','Beursopvolging']),isNull(activities.completedAt))).limit(1);
+      if(volgende){
+        const values={body:profiel.nextAction,dueAt:agendaDateTime(volgende,'10:00'),assigneeId:owner,updatedAt:now};
+        if(task)await tx.update(activities).set(values).where(eq(activities.id,task.id));
+        else await tx.insert(activities).values({contactId:d.contactId,type:'task',subject:'Opvolging',authorId:user.id,...values});
+      }else if(task)await tx.update(activities).set({completedAt:now,updatedAt:now}).where(eq(activities.id,task.id));
+    });
+    revalidatePath('/agenda');revalidatePath(`/contacts/${d.contactId}`);refresh(d.contactId);
+    return{success:`Vastgelegd: ${label}.`,...(d.uitkomst==='afspraak'?{afspraak:`/opvolging/${d.contactId}?actie=appointment`}:{})};
+  }catch(e){return failure(e);}
 }

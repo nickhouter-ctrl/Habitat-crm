@@ -1,9 +1,9 @@
 import { tekst as uiTranslation } from '@/lib/i18n/server';
 import { tekst, datumTaal } from '@/lib/i18n/server';
 import Link from 'next/link';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { contacts, companies, partnerProfiles, partnerMessages, quoteRequests, emailInbox, users } from '@/lib/db/schema';
+import { activities, contacts, companies, partnerProfiles, partnerMessages, quoteRequests, emailInbox, users } from '@/lib/db/schema';
 import { requireModuleRead } from '@/lib/auth/guards';
 import { geenInkoopmail, mailZichtbaarVoor } from '@/lib/mail-visibility';
 import { partnerMailVisible } from '@/lib/partner-context';
@@ -20,6 +20,9 @@ import { salesMailFilter } from '@/lib/auth/sales-scope';
 import { followupEligible } from '@/lib/followup-selection';
 import { FollowupExclude } from './exclude';
 import { FollowupLive } from './live';
+import { Contactmoment } from './contactmoment';
+import { CONTACTMOMENT_PREFIX, whatsappNummer } from '@/lib/contactmoment';
+import { Mail, MessageCircle, Phone } from 'lucide-react';
 
 export async function generateMetadata() {
   const uiT = await uiTranslation();
@@ -39,10 +42,12 @@ export default async function Page({ searchParams }: {
   const filter = ['open','all','completed','reply','due','new','interested','active'].includes(param('filter')) ? param('filter') : 'open';
   const bron = ['beurs','website','other','unknown'].includes(param('bron')) ? param('bron') : '';
   const groep = ['reseller','professional'].includes(param('groep')) ? param('groep') : '';
+  // "Mijn contacten": alleen de klanten waarvan jij de opvolger bent (bv. Frank en de beurs).
+  const van = param('van') === 'mij' ? 'mij' : '';
   const sort = Object.hasOwn(FOLLOWUP_SORTS, param('sort')) ? param('sort') as FollowupSort : 'priority';
   const direction = ['asc','desc'].includes(param('direction')) ? param('direction') : sort === 'last' ? 'desc' : 'asc';
   const href = (changes: Record<string, string>) => {
-    const query = new URLSearchParams({ q, filter, bron, groep, sort, direction, ...changes });
+    const query = new URLSearchParams({ q, filter, bron, groep, van, sort, direction, ...changes });
     for (const [key, value] of [...query]) if (!value) query.delete(key);
     return `/opvolging?${query}`;
   };
@@ -54,10 +59,15 @@ export default async function Page({ searchParams }: {
 .where(followupEligible).orderBy(contacts.name);
 
   const canMail = access.magModule('inbox') || access.rol==='sales';
-  const [sources, completions, [sent, incoming]] = await Promise.all([
+  const [sources, completions, momenten, [sent, incoming]] = await Promise.all([
     db.select({ contactId: quoteRequests.contactId, source: quoteRequests.source }).from(quoteRequests)
       .where(inArray(quoteRequests.contactId, rows.map(r => r.contact.id))),
     latestFollowupCompletions(rows.map(r => r.contact.id)),
+    // Laatste vastgelegde contactmoment (bellen/WhatsApp/mail) per klant.
+    rows.length ? db.selectDistinctOn([activities.contactId], { contactId: activities.contactId, subject: activities.subject, at: activities.createdAt, door: users.name })
+      .from(activities).leftJoin(users, eq(users.id, activities.authorId))
+      .where(and(inArray(activities.contactId, rows.map(r => r.contact.id)), like(activities.subject, `${CONTACTMOMENT_PREFIX}%`)))
+      .orderBy(activities.contactId, desc(activities.createdAt)) : Promise.resolve([]),
     canMail ? Promise.all([
       db.select({ contactId: partnerMessages.contactId, at: sql<Date>`max(${partnerMessages.sentAt})` })
         .from(partnerMessages).where(and(eq(partnerMessages.status, 'sent'), eq(partnerMessages.personal, true), partnerMailVisible(access.email,access.rol,access.id)))
@@ -80,15 +90,17 @@ export default async function Page({ searchParams }: {
     const inc = reactie?.at ?? null;
     const completion = completions.find(e => e.contactId === r.contact.id);
     const completed = followupCompleted(completion, inc, r.profile?.nextActionOn, today);
+    const moment = momenten.find(m => m.contactId === r.contact.id);
     return {
-      ...r, out, completion, completed, reactie,
+      ...r, out, completion, completed, reactie, moment,
       origins: followupSources(r.contact.source, sources.filter(m => m.contactId === r.contact.id).map(m => m.source)),
       state: conversationState(inc, out ? new Date(out) : null),
       due: !completed && !!r.profile?.nextActionOn && r.profile.nextActionOn <= today,
       interested: hasResellerInterest(r.contact,r.profile),
     };
   });
-  const scoped = data.filter(r =>
+  const mijn = data.filter(r => r.profile?.ownerId === access.id);
+  const scoped = (van === 'mij' ? mijn : data).filter(r =>
     (!q || `${r.contact.name} ${r.company ?? ''} ${r.contact.email ?? ''}`.toLowerCase().includes(q.toLowerCase())) &&
     (!bron || r.origins.some(o => o.key === bron)) &&
     (!groep || groep==='reseller' && r.interested || groep==='professional' && !r.interested),
@@ -107,6 +119,10 @@ export default async function Page({ searchParams }: {
         <LinkButton href="/contacts" variant="secondary">{t("Contact kiezen")}</LinkButton>
         {access.magModule('verkooppunten') && <LinkButton href="/wederverkopers">{t("Verkooppunten")}</LinkButton>}
       </>} />
+    {(mijn.length > 0 || van === 'mij') && <div className="flex flex-wrap gap-2">
+      {([['', 'Iedereen', data.length], ['mij', 'Mijn contacten', mijn.length]] as const).map(([v, l, n]) => <Link key={l} href={href({ van: v })} aria-current={van === v ? 'page' : undefined}
+        className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium ${van === v ? 'border-accent bg-accent text-accent-foreground' : 'border-border hover:bg-surface'}`}>{t(l)}<span className="tabular-nums opacity-80">{n}</span></Link>)}
+    </div>}
     <nav aria-label={t("Opvolgstatus")} className="flex gap-1 overflow-x-auto border-b">
       {([
         ['open','Nog opvolgen',scoped.filter(r=>nogOpvolgen({ ...r, nextAction: r.profile?.nextAction })).length],
@@ -117,7 +133,8 @@ export default async function Page({ searchParams }: {
     </nav>
     <Card><CardContent>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <form key={`${q}|${filter}|${bron}|${groep}|${sort}|${direction}`} action="/opvolging" className="flex w-full flex-wrap items-end gap-3">
+        <form key={`${q}|${filter}|${bron}|${groep}|${van}|${sort}|${direction}`} action="/opvolging" className="flex w-full flex-wrap items-end gap-3">
+          {van && <input type="hidden" name="van" value={van} />}
           <label className="grid min-w-0 gap-1 text-xs font-medium text-muted">{t("Zoeken")} <input aria-label={t("Zoek bedrijf of contact")} name="q" defaultValue={q} maxLength={200} placeholder={t("Zoek bedrijf of contact…")} className={`${input} min-w-0 max-w-full`} />
           </label>
           <label className="grid min-w-0 gap-1 text-xs font-medium text-muted">{t("Opvolgstatus")} <select aria-label={t("Filter")} name="filter" defaultValue={filter} className={input}>
@@ -166,10 +183,20 @@ export default async function Page({ searchParams }: {
           <Link className="font-semibold underline-offset-4 hover:underline" href={`/opvolging/${r.contact.id}`}>{bedrijfEerst(r.company, r.contact.name).kop}</Link>
           <p className="text-muted">{bedrijfEerst(r.company, r.contact.name).onder ?? r.contact.email}</p>
           <p className="mt-1 text-xs text-muted">{r.origins.map(o => t(o.label)).join(' · ')}</p>
+          {/* Direct bellen, appen of mailen vanaf de lijst, één voor één. */}
+          <div className="mt-2 flex flex-col gap-1 text-xs">
+            {(r.contact.mobile || r.contact.phone) && <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <a className="inline-flex items-center gap-1 text-accent underline-offset-4 hover:underline" href={`tel:${(r.contact.mobile || r.contact.phone)!.replace(/[^\d+]/g, '')}`}><Phone size={13} aria-hidden />{r.contact.mobile || r.contact.phone}</a>
+              {whatsappNummer(r.contact.mobile || r.contact.phone) && <a className="inline-flex items-center gap-1 text-accent underline-offset-4 hover:underline" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${whatsappNummer(r.contact.mobile || r.contact.phone)}`}><MessageCircle size={13} aria-hidden />WhatsApp</a>}
+            </span>}
+            {r.contact.email && <a className="inline-flex min-w-0 items-center gap-1 break-all text-accent underline-offset-4 hover:underline" href={`mailto:${r.contact.email}`}><Mail size={13} aria-hidden className="shrink-0" />{r.contact.email}</a>}
+          </div>
+          {access.heeftCap('schrijven') && <Contactmoment contactId={r.contact.id} name={bedrijfEerst(r.company, r.contact.name).kop} />}
         {access.heeftCap('schrijven')&&<FollowupExclude id={r.contact.id}/>}</td>
         <td className="px-5 py-4">
           {canMail ? <Badge className="whitespace-nowrap" tone={r.state === 'Antwoord nodig' ? 'warning' : 'neutral'}>{t(r.state)}</Badge> : '—'}
           {r.out && <p className="mt-1 text-xs text-muted">{t("Gemaild")} {new Date(r.out).toLocaleDateString(dateLocale)}</p>}
+          {r.moment && <p className="mt-1 text-xs text-muted">{t(r.moment.subject!.slice(CONTACTMOMENT_PREFIX.length))} · {new Date(r.moment.at).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' })}{r.moment.door ? ` · ${r.moment.door.split(' ')[0]}` : ''}</p>}
           {/* Wát de klant terugschreef, zodat je op de lijst al ziet waar het
               over gaat en niet eerst het dossier hoeft te openen. */}
           {canMail && r.state === 'Antwoord nodig' && r.reactie && <div className="mt-2"><ActionDialog title={t("Antwoord bekijken")} trigger={t("Antwoord bekijken")} className="min-h-6 border-0 bg-transparent p-0 text-xs text-accent underline-offset-4 hover:bg-transparent hover:underline">
