@@ -58,7 +58,9 @@ export type ModuleKey =
   | "kozijnen"
   | "archief"
   | "klantaccounts"
-  | "teambeheer";
+  | "teambeheer"
+  // doorlink naar de aparte VEOLUNO Supplier Hub (die bepaalt zelf de rechten)
+  | "veoluno";
 
 export type Capability =
   /** Mag geld zien: omzet, marge, kostprijs, openstaande facturen. */
@@ -135,6 +137,7 @@ export const MODULES: ModuleDef[] = [
   { key: "klantaccounts", label: "Klanttoegang", paths: ["/accounts", "/windows-accounts"] },
   // Geen eigen pad: het medewerkersblok zit binnen /settings.
   { key: "teambeheer", label: "Medewerkers", paths: [] },
+  { key: "veoluno", label: "VEOLUNO", paths: ["/veoluno"] },
 ];
 
 /**

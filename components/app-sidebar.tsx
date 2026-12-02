@@ -110,7 +110,17 @@ function abonneer(fn: () => void) {
   return () => luisteraars.delete(fn);
 }
 
-type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  /**
+   * Gewone <a> in plaats van <Link>: de route stuurt door naar een andere app en
+   * maakt bij elk verzoek een inlogtoken aan, dus geen prefetch en geen client-navigatie.
+   */
+  extern?: boolean;
+};
 /**
  * De zijbalk had elf groepen met vijftig links, allemaal open: te lang om iets
  * in te vinden. De groepen klappen nu in; alleen het bovenste blokje en de
@@ -241,6 +251,7 @@ const NAV_GROUPS: { id: string; label: string | null; items: NavItem[] }[] = [
       { href: "/rapporten/business", label: "Bedrijfsprofiel", icon: Store },
       { href: "/archief", label: "Archief", icon: FileText },
       { href: "/rapporten/logboek", label: "Logboek", icon: History },
+      { href: "/veoluno", label: "VEOLUNO", icon: Store, extern: true },
     ],
   },
 ];
@@ -304,8 +315,9 @@ export function AppSidebar({
             )}
             {uitgeklapt && group.items.map((item) => {
               const active = isActive(item.href, item.exact);
+              const Anker = item.extern ? "a" : Link;
               return (
-                <Link
+                <Anker
                   key={item.href}
                   href={item.href}
                   onClick={onNavigate}
@@ -321,7 +333,7 @@ export function AppSidebar({
                       {badges[item.href] > 99 ? "99+" : badges[item.href]}
                     </span>
                   )}
-                </Link>
+                </Anker>
               );
             })}
           </div>
