@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { workerLumpInvoices as lumps, workerWeekSheets as sheets, workers, purchaseOrders, staffNotifications, users } from "@/lib/db/schema";
+import { workerLumpInvoices as lumps, workerWeekSheets as sheets, workers, purchaseOrders, staffNotifications, timeEntries, users } from "@/lib/db/schema";
 import { heeftCap, magModule } from "@/lib/auth/modules";
 import { NICK_FREDERIQUE } from "@/lib/mail-bcc";
 import { invoiceAmounts, invoiceKey, type SupplierInvoiceInput, type WeekLang, type WorkerInvoice } from "@/lib/worker-week";
@@ -63,7 +63,18 @@ async function queueLumpNotice(tx: Tx, id: string, version: number): Promise<str
   return ids;
 }
 
-/** Goedkeuren = als inkoopfactuur (aanneemwerk, geen uren) op het project boeken. */
+/** "materialen palijsje", "materiales", "material obra" → materiaal, niet arbeid. */
+const MATERIAL_CONCEPT = /\bmateria\w*/i;
+
+/**
+ * Goedkeuren = als inkoopfactuur op het project boeken. Een losse factuur komt
+ * altijd van iemand uit de ploeg (portaal), dus geen onderaannemer van buiten:
+ * - "materialen" → bouwmaterialen;
+ * - anders arbeid tegen vaste prijs → telt bij Uren — arbeid, met een urenregel
+ *   omgerekend tegen het ploegtarief (bedrag op de cent gelijk aan de factuur).
+ * Voorheen werd alles "onderaannemer" en kwam het bij overige projectkosten
+ * (Abdelmjid 24/27, Het palijsje, 02-12-2026).
+ */
 export async function reviewLumpInvoice(args: { id: string; projectId: string; version: number; userId: string; approve: boolean; reason: string }) {
   return db.transaction(async (tx) => {
     const [l] = await tx.select().from(lumps).where(and(eq(lumps.id, args.id), eq(lumps.projectId, args.projectId))).for("update");
@@ -74,13 +85,23 @@ export async function reviewLumpInvoice(args: { id: string; projectId: string; v
       const [dup] = await tx.select({ id: purchaseOrders.id }).from(purchaseOrders)
         .where(and(eq(purchaseOrders.reference, inv.number), sql`lower(trim(${purchaseOrders.supplier})) = ${inv.legalName.toLowerCase()}`)).limit(1);
       if (dup) conflict("Deze leverancier en dit factuurnummer staan al in Inkoop. Controleer de bestaande factuur.");
+      const material = MATERIAL_CONCEPT.test(inv.concept ?? "");
+      const [w] = await tx.select({ id: workers.id, name: workers.name, rate: workers.hourlyCostEur, pay: workers.defaultPaymentMethod })
+        .from(workers).where(eq(workers.id, l!.workerId));
       const [po] = await tx.insert(purchaseOrders).values({ kind: "invoice", status: "received", supplier: inv.legalName, reference: inv.number,
-        projectId: l!.projectId, countAsLabor: false, currency: "EUR", orderDate: inv.date, receivedAt: new Date(),
+        projectId: l!.projectId, countAsLabor: !material, currency: "EUR", orderDate: inv.date, receivedAt: new Date(),
         subtotal: inv.subtotal.toFixed(2), tax: inv.vat.toFixed(2), total: inv.total.toFixed(2),
-        items: [{ name: inv.concept ?? "Aanneemwerk", units: 1, unitPrice: inv.subtotal, note: "Onderaannemer — vaste prijs" }],
-        notes: `Via urenportaal · losse factuur zonder uren (onderaannemer)\nLeverancier: ${inv.legalName} · NIF/NIE ${inv.taxId}${inv.iban ? ` · IBAN ${inv.iban}` : ""}${inv.withholding ? `\nIRPF ${inv.withholdingRate}%: − ${inv.withholding.toFixed(2)}` : ""}` })
+        items: [{ name: inv.concept ?? "Aanneemwerk", units: 1, unitPrice: inv.subtotal, note: material ? "Materialen — losse factuur ploeg" : "Arbeid ploeg — vaste prijs" }],
+        notes: `Via urenportaal · losse factuur zonder uren (${material ? "materialen" : "arbeid tegen vaste prijs"})\nLeverancier: ${inv.legalName} · NIF/NIE ${inv.taxId}${inv.iban ? ` · IBAN ${inv.iban}` : ""}${inv.withholding ? `\nIRPF ${inv.withholdingRate}%: − ${inv.withholding.toFixed(2)}` : ""}` })
         .returning({ id: purchaseOrders.id });
       poId = po.id;
+      if (!material) {
+        const rate = Number(w?.rate ?? 0);
+        const hours = rate > 0 ? Math.max(Math.round((inv.subtotal / rate) * 100) / 100, 0.01) : 1;
+        await tx.insert(timeEntries).values({ projectId: l!.projectId, workerId: w?.id ?? null, workerName: w?.name ?? inv.legalName,
+          date: inv.date, hours: String(hours), hourlyCostEur: (inv.subtotal / hours).toFixed(6), paymentMethod: w?.pay ?? "invoice",
+          purchaseOrderId: po.id, note: `Vaste prijs via losse factuur ${inv.number} (uren omgerekend tegen ploegtarief)` });
+      }
     }
     await tx.update(lumps).set({ status: args.approve ? "approved" : "returned", purchaseOrderId: poId, reviewNote: args.reason || null,
       ...(args.approve ? { holdedSyncStatus: "pending", holdedSyncError: null } : {}),
