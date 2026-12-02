@@ -932,9 +932,16 @@ export default async function ProjectDetailPage({
     ...materialPOs.map(p => ({label:`${p.supplier} · ${p.reference ?? ""}`,href:`/inkooporders/${p.id}`,split:splitPurchaseCost(p)})),
     ...costRows.map(c => ({label:c.description,href:c.purchaseOrderId ? `/inkooporders/${c.purchaseOrderId}` : "#kosten",split:splitLooseCost({...c,source:c.purchaseOrderId ? purchaseById.get(c.purchaseOrderId) : undefined})})),
   ];
-  const costsSection = (stream: "material" | "other" | "own", title: string): FinancialSection => ({title,columns:[uiT("Bron"),uiT("Kosten")],rows:sourceCosts.filter(s=>s.split[stream] !== 0).map(s=>({href:s.href,cells:[s.label,formatEUR(s.split[stream])]}))});
+  // Architect, landmeting en vergunning zitten in `other` (split.permits is een
+  // deel daarvan) maar gaan tegen kostprijs door: apart tonen, anders klopt de
+  // opslagberekening boven de lijst niet.
+  const streamValue = (s: (typeof sourceCosts)[number], stream: "material" | "other" | "own" | "permits") =>
+    Math.round((stream === "other" ? s.split.other - s.split.permits : s.split[stream]) * 100) / 100;
+  const costsSection = (stream: "material" | "other" | "own" | "permits", title: string): FinancialSection => ({title,columns:[uiT("Bron"),uiT("Kosten")],rows:sourceCosts.filter(s=>streamValue(s,stream) !== 0).map(s=>({href:s.href,cells:[s.label,formatEUR(streamValue(s,stream))]}))});
   const materialSection = costsSection("material",uiT("Bouwmaterialen van derden"));
-  const otherSection = costsSection("other",uiT("Overige projectkosten"));
+  const otherSection = costsSection("other",uiT("Overige projectkosten (met opslag)"));
+  const permitSection = costsSection("permits",uiT("Architect, landmeting en vergunning (tegen kostprijs, geen opslag)"));
+  const otherCostExPermits = Math.round((margins.otherCost - margins.permitCost) * 100) / 100;
   const ownCostSection = costsSection("own",uiT("Geboekte inkoop eigen producten"));
   const invoiceSection: FinancialSection = {title:uiT("Facturen en creditnota’s"),columns:[uiT("Bron"),uiT("Omschrijving"),uiT("Bedrag ex. btw")],rows:marginDocs.filter(d=>["invoice","creditnote"].includes(d.kind)&&!["draft","void"].includes(d.status)&&!gecrediteerd.has(d.id)).map(d=>({href:`/documents/${d.id}`,cells:[docLabel(d.id),docMeta.get(d.id)?.title ?? uiT(d.kind === "creditnote" ? "Creditnota" : "Factuur"),formatEUR(Number(d.subtotalEur)*(d.kind === "creditnote" ? -1 : 1))]}))};
   const targetSection: FinancialSection = {title:uiT("Doel en begroting"),columns:[uiT("Bron"),uiT("Bedrag")],rows:[{cells:[uiT("Aanneemprijs"),contractPrice == null ? "—" : formatEUR(contractPrice)]},...budgetRows.map(b=>({cells:[b.description,formatEUR(Number(b.amountEur))]})),{cells:[uiT("Offertes totaal"),formatEUR(estimateSubtotal)]}],note:uiT("De aanneemprijs heeft voorrang, daarna de begroting, daarna de offerte. Het doel is minimaal de al gefactureerde omzet.")};
@@ -962,7 +969,7 @@ export default async function ProjectDetailPage({
       { cells: [uiT("Totaal geboekte kostprijs"), formatEUR(ownProductRevenue), "", "", formatEUR(ownProductCostRealized)] },
     ],
   };
-  const workSections = [laborSection,materialSection,otherSection];
+  const workSections = [laborSection,materialSection,otherSection,...(margins.permitCost ? [permitSection] : [])];
   const goodsSections = [profitSection,ownCostBuildSection,productSection,ownCostSection,additionalProductSection];
   const ownCostTerms = [...kostGroepen.filter(b => b.booked !== 0).map(b => `${groepLabel(b)} ${formatEUR(b.booked)}`), ...(meerwerkKost ? [`${uiT("Meerwerk")} ${formatEUR(meerwerkKost)}`] : [])];
   const workProfit = Math.round((cover.requiredRevenue - cover.prefinanced)*100)/100;
@@ -979,7 +986,9 @@ export default async function ProjectDetailPage({
     "advance-remaining":{title:uiT("Resterende voorschotruimte"),formula:`${formatEUR(cover.totalReceived)} − ${formatEUR(cover.ownProductReceived)} − ${formatEUR(cover.prefinanced)} − ${formatEUR(workProfit)}${cover.ownProductPrefinanced ? ` − ${formatEUR(cover.ownProductPrefinanced)} ${uiT("eigen producten betaald, nog niet ontvangen")}` : ""}${cover.advanceCredit ? ` + ${formatEUR(cover.advanceCredit)} ${uiT("tegoed toegevoegd aan voorschotruimte")}` : ""} = ${formatEUR(cover.saldo)}`,sections:[receiptSection,profitSection,...workSections,...(cover.ownProductPrefinanced ? [ownCostBuildSection] : [])]},
     labor:{title:uiT("Uren — arbeid"),formula:`${formatEUR(margins.laborCost)} × ${margins.laborMarginPct}% = ${formatEUR(margins.laborMargin)}`,sections:[laborSection]},
     material:{title:uiT("Bouwmaterialen van derden"),formula:`${formatEUR(margins.purchaseCost)} × ${margins.purchaseMarginPct}% = ${formatEUR(margins.purchaseMargin)}`,sections:[materialSection]},
-    other:{title:uiT("Overige projectkosten"),formula:`${formatEUR(margins.otherCost)} × ${margins.purchaseMarginPct}% = ${formatEUR(margins.otherMargin)}`,sections:[otherSection]},
+    other:{title:uiT("Overige projectkosten"),formula:margins.permitCost
+      ? `(${formatEUR(margins.otherCost)} − ${formatEUR(margins.permitCost)} ${uiT("architect/vergunning")}) × ${margins.purchaseMarginPct}% = ${formatEUR(otherCostExPermits)} × ${margins.purchaseMarginPct}% = ${formatEUR(margins.otherMargin)}`
+      : `${formatEUR(margins.otherCost)} × ${margins.purchaseMarginPct}% = ${formatEUR(margins.otherMargin)}`,sections:margins.permitCost ? [otherSection,permitSection] : [otherSection]},
     target:{title:uiT("Doel (omzet)"),formula:formatEUR(targetRevenue),sections:[targetSection]},
     invoiced:{title:uiT("Gefactureerd"),formula:`${uiT("Facturen minus creditnota’s")}: ${formatEUR(projRevenue)}`,sections:[invoiceSection]},
     costs:{title:uiT("Kosten tot nu toe"),formula:`${formatEUR(cover.prefinanced)} + ${formatEUR(ownProductCostRealized)} = ${formatEUR(realizedCost)}`,sections:[...workSections,...goodsSections]},
@@ -1397,10 +1406,11 @@ export default async function ProjectDetailPage({
               <p className="mb-2 text-sm font-semibold">{uiT("Overige projectkosten")}</p>
               <dl className="space-y-1 text-sm">
                 <div className="flex justify-between gap-2"><dt>{uiT("Kostprijs")}</dt><dd data-margin-value="other-cost" data-amount={margins.otherCost} className="tabular-nums">{formatEUR(margins.otherCost)}</dd></div>
+                {margins.permitCost ? <div className="flex justify-between gap-2 text-muted"><dt>{uiT("waarvan architect/vergunning (geen opslag)")}</dt><dd className="tabular-nums">{formatEUR(margins.permitCost)}</dd></div> : null}
                 <div className="flex justify-between gap-2"><dt>{uiT("Door te belasten")}</dt><dd className="tabular-nums">{formatEUR(margins.otherRevenue)}</dd></div>
                 <div className="flex justify-between gap-2 border-t pt-1 font-semibold"><dt>{uiT("Berekende brutowinst")}</dt><dd data-margin-value="other-margin" data-amount={margins.otherMargin} className="tabular-nums">{formatEUR(margins.otherMargin)}</dd></div>
               </dl>
-              <p className="mt-2 text-xs text-muted">{uiT("Architect, onderaannemers, huur en vervoer. De ingestelde opslag blijft van toepassing.")}</p>
+              <p className="mt-2 text-xs text-muted">{uiT("Onderaannemers, huur en vervoer met de ingestelde opslag. Architect, landmeting en vergunning tegen kostprijs.")}</p>
             </div></FinancialInspect>
           </div>
           {/* Eén uitlegregel voor alle drie — beter dan drie keer jargon in de kaarten. */}
