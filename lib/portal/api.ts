@@ -46,7 +46,9 @@ export async function portalAuth(req: Request, scope: PortalScope = "website"): 
   if (!payload || payload.scope && payload.scope !== scope) return null;
   const account = await db.query.customerAccounts.findFirst({ where: eq(customerAccounts.id, payload.sub) });
   if (!account || account.status !== "active" || !await hasPortalAccess(account, scope)) return null;
-  return payload;
+  // De prijsklasse komt uit het account, niet uit de token: een token van 30 dagen
+  // houdt anders de oude klasse vast als een account later zakelijk wordt (of terug).
+  return { ...payload, tier: account.priceTier };
 }
 
 export function jsonCors(body: unknown, init: number | ResponseInit, origin?: string | null) {
