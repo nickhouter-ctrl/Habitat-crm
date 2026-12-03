@@ -1,0 +1,1 @@
+ALTER TABLE "project_extras" ADD COLUMN "included_in_work" boolean DEFAULT false NOT NULL;

@@ -42,9 +42,9 @@ export async function loadProjectFunding(projectId?:string, includeClosed = fals
       coalesce((select jsonb_agg(jsonb_build_object('name',d.product_name,'productId',d.product_id,'description',d.sku,'category','eigen_producten',
         'units',d.qty,'price',coalesce(d.total_price_eur/nullif(d.qty,0),0),'costEur',d.total_cost_eur/nullif(d.qty,0),'date',d.date))
         from project_deliveries d where d.project_id=p.id and d.reversed_at is null),'[]'::jsonb) deliveries,
-      coalesce((select jsonb_agg(jsonb_build_object('date',e.date,'description',e.description,'amountEur',e.amount_eur)) from project_extras e where e.project_id=p.id),'[]'::jsonb) extras,
-      coalesce((select sum(e.amount_eur) from project_extras e where e.project_id=p.id),0)::text "extraRevenue",
-      coalesce((select sum(e.cost_eur) from project_extras e where e.project_id=p.id),0)::text "extraCost",
+      coalesce((select jsonb_agg(jsonb_build_object('date',e.date,'description',e.description,'amountEur',e.amount_eur)) from project_extras e where e.project_id=p.id and not e.included_in_work),'[]'::jsonb) extras,
+      coalesce((select sum(e.amount_eur) from project_extras e where e.project_id=p.id and not e.included_in_work),0)::text "extraRevenue",
+      coalesce((select sum(e.cost_eur) from project_extras e where e.project_id=p.id and not e.included_in_work),0)::text "extraCost",
       coalesce((select sum(a.amount_eur) from project_funding_adjustments a where a.project_id=p.id),0)::text "advanceCredit",
       (select string_agg(a.description, '; ' order by a.effective_date, a.created_at) from project_funding_adjustments a where a.project_id=p.id) "advanceCreditDescription"
       from projects p where ${projectId?sql`p.id=${projectId}`:includeClosed?sql`true`:sql`p.status='active'`}`),

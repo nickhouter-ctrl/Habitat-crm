@@ -1688,6 +1688,13 @@ export const projectExtras = pgTable(
     approvedAt: timestamp({ withTimezone: true }),
     approvedNote: text(),
     note: text(),
+    /**
+     * Zit al in het afgeboekte werk (regie/voorschot: de uren en materialen
+     * staan al op het project). De regel laat zien WAT er buiten de begroting
+     * viel, maar telt niet nog eens mee in omzet, voorschot of eindafrekening —
+     * anders betaalt de klant het dubbel. Silvestre, Nick 03-12-2026.
+     */
+    includedInWork: boolean().notNull().default(false),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },

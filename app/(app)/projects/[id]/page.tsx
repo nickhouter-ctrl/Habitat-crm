@@ -304,8 +304,15 @@ export default async function ProjectDetailPage({
       n: sql<number>`count(*)::int`,
     })
     .from(projectExtras)
-    .where(eq(projectExtras.projectId, id));
+    // Meerwerk dat al in het afgeboekte werk zit telt niet nog eens mee.
+    .where(and(eq(projectExtras.projectId, id), eq(projectExtras.includedInWork, false)));
   const meerwerkBedrag = Number(meerwerkTotaal?.bedrag ?? 0);
+  // Ter info: meerwerk dat al in het afgeboekte werk zit (telt hierboven niet mee).
+  const [meerwerkInWerk] = await db
+    .select({ bedrag: sql<number>`coalesce(sum(${projectExtras.amountEur}), 0)::float8` })
+    .from(projectExtras)
+    .where(and(eq(projectExtras.projectId, id), eq(projectExtras.includedInWork, true)));
+  const meerwerkInWerkBedrag = Number(meerwerkInWerk?.bedrag ?? 0);
   ownRevenue += meerwerkBedrag;
   ownCost += Number(meerwerkTotaal?.kost ?? 0);
   projCost += Number(meerwerkTotaal?.kost ?? 0);
@@ -952,7 +959,7 @@ export default async function ProjectDetailPage({
     {cells:[uiT("Eigen producten met bekende kostprijs"),formatEUR(margins.productRevenue),formatEUR(margins.productCost),formatEUR(margins.productMargin)]},
     {cells:[uiT("Eigen producten zonder gekoppelde kostprijs"),formatEUR(margins.uncostedProductRevenue),uiT("Nog te koppelen"),"—"]},
   ]};
-  const additionalProductSection: FinancialSection = {title:uiT("Leveringen en meerwerk"),columns:[uiT("Bron"),uiT("Verkoop"),uiT("Kostprijs")],rows:[{cells:[uiT("Geboekte leveringen zonder factuur"),formatEUR(leveringen.price),formatEUR(leveringen.cost)],href:"#producten"},{cells:[uiT("Meerwerk"),formatEUR(meerwerkBedrag),formatEUR(Number(meerwerkTotaal?.kost ?? 0))],href:"#meerwerk"}]};
+  const additionalProductSection: FinancialSection = {title:uiT("Leveringen en meerwerk"),columns:[uiT("Bron"),uiT("Verkoop"),uiT("Kostprijs")],rows:[{cells:[uiT("Geboekte leveringen zonder factuur"),formatEUR(leveringen.price),formatEUR(leveringen.cost)],href:"#producten"},{cells:[uiT("Meerwerk"),formatEUR(meerwerkBedrag),formatEUR(Number(meerwerkTotaal?.kost ?? 0))],href:"#meerwerk"},...(meerwerkInWerkBedrag ? [{cells:[uiT("Meerwerk dat al in het afgeboekte werk zit (telt niet extra mee)"),formatEUR(meerwerkInWerkBedrag),"—"],href:"#meerwerk"}] : [])]};
   // Opbouw van "Geboekte kostprijs": per productgroep, zodat het bedrag op de kaart
   // te herleiden is. Telt exact op tot ownProductCostRealized.
   const groepNaam: Record<string,string> = {windows:uiT("Kozijnen / ramen"),railings:uiT("Balustrades"),doors:uiT("Deuren"),bathroom:uiT("Badkamer"),lighting:uiT("Verlichting"),stone:"Magic stone",climate:uiT("Warmtepomp / klimaat"),plants:uiT("Beplanting")};

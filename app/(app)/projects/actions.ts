@@ -864,7 +864,8 @@ export async function createFinalSettlement(projectId: string, formData?: FormDa
     .orderBy(asc(projectExtras.date));
   for (const m of meerwerk) {
     const bedrag = Number(m.amountEur ?? 0);
-    if (bedrag === 0) continue;
+    // Zit al in het afgeboekte werk: niet nog eens factureren.
+    if (bedrag === 0 || m.includedInWork) continue;
     items.push({
       name: `Meerwerk: ${m.description}`,
       description: `${m.date ? new Date(m.date).toLocaleDateString("nl-NL") : ""}${
@@ -1062,6 +1063,7 @@ const extraSchema = z.object({
   costEur: z.string().trim().optional(),
   date: z.string().trim().optional(),
   approved: z.string().trim().optional(),
+  inWork: z.string().trim().optional(),
   note: z.string().trim().optional(),
 });
 
@@ -1080,9 +1082,20 @@ export async function addProjectExtra(projectId: string, formData: FormData) {
     // Akkoord van de klant vastleggen zodra het er is; zonder akkoord is
     // meerwerk aan het eind van een klus een discussie.
     approvedAt: d.approved === "on" ? new Date() : null,
+    includedInWork: d.inWork === "on",
     note: d.note || null,
     createdBy: user.id,
   });
+  revalidatePath(`/projects/${projectId}`);
+}
+
+/** Wisselen tussen "komt bovenop" en "zit al in het afgeboekte werk". */
+export async function toggleProjectExtraInWork(projectId: string, extraId: string, inWork: boolean) {
+  await requireUser();
+  await db
+    .update(projectExtras)
+    .set({ includedInWork: inWork, updatedAt: new Date() })
+    .where(and(eq(projectExtras.id, extraId), eq(projectExtras.projectId, projectId)));
   revalidatePath(`/projects/${projectId}`);
 }
 
