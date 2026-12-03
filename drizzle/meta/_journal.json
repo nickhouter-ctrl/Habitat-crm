@@ -715,6 +715,13 @@
       "when": 1796301704610,
       "tag": "0101_meerwerk_in_afgeboekt_werk",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796302097805,
+      "tag": "0102_aanneemprijs_is_begroting",
+      "breakpoints": true
     }
   ]
 }

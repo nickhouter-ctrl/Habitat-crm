@@ -1265,6 +1265,13 @@ export const projects = pgTable(
     /** Afgesproken aanneemprijs (ex. BTW), optioneel. Indien gezet is dit het
      * omzetdoel; anders valt het doel terug op het offertetotaal. */
     contractPriceEur: numeric({ precision: 14, scale: 2 }),
+    /**
+     * Aanneemprijs is alleen een begroting: er wordt afgerekend op werkelijke
+     * kosten (regie). De eindafrekening wordt dan al het doorbelaste werk +
+     * producten + meerwerk, min wat al gefactureerd of vooruitbetaald is —
+     * niet de aanneemprijs. Silvestre, Nick 03-12-2026.
+     */
+    contractIsBudget: boolean().notNull().default(false),
     /** Begrote uren (optioneel) — om uren-voortgang tegen af te zetten. */
     budgetHours: numeric({ precision: 8, scale: 2 }),
     /** Onvoorzien-percentage op de begroting (bv. 8) — als aparte regel meegerekend. */

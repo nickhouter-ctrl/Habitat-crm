@@ -15,6 +15,7 @@ import {
   projectBudgetLines,
   projectAliases,
   projectCosts,
+  projectDeliveries,
   projectExtras,
   projectPayments,
   projectPhases,
@@ -99,6 +100,7 @@ const updateSchema = z.object({
   status: z.enum(["active", "completed", "archived"]).default("active"),
   kind: z.enum(["sales", "construction"]).default("sales"),
   contractPriceEur: z.string().trim().optional(),
+  contractIsBudget: z.string().trim().optional(),
   budgetHours: z.string().trim().optional(),
   contingencyPct: z.string().trim().optional(),
   laborMarginPct: z.string().trim().optional(),
@@ -145,6 +147,7 @@ export async function updateProject(id: string, formData: FormData) {
       status: d.status,
       kind: d.kind,
       contractPriceEur: moneyOrNull(d.contractPriceEur),
+      contractIsBudget: d.contractIsBudget === "on",
       budgetHours: moneyOrNull(d.budgetHours),
       contingencyPct: moneyOrNull(d.contingencyPct),
       laborMarginPct: moneyOrNull(d.laborMarginPct),
@@ -843,7 +846,49 @@ export async function createFinalSettlement(projectId: string, formData?: FormDa
    * ze worden hier alleen verrekend, niet vervangen.
    */
   const items: DocumentLineItem[] = [];
-  if (doel !== 0) {
+  // Regie: geen aanneemprijs, of de aanneemprijs is alleen een begroting. Dan
+  // is de eindafrekening het werkelijk doorbelaste werk + producten, min alles
+  // wat al gefactureerd of vooruitbetaald is — wat overblijft, plus btw.
+  const regie = project.contractIsBudget || project.contractPriceEur == null;
+  let regieTotaal = 0;
+  if (regie) {
+    const { loadProjectFunding } = await import("@/lib/project-funding");
+    const f = (await loadProjectFunding(projectId, true)).get(projectId);
+    if (f) {
+      const m = f.margins;
+      const regel = (name: string, description: string, price: number) => {
+        const p = Math.round(price * 100) / 100;
+        if (p === 0) return;
+        items.push({ name, description, units: 1, price: p, taxRate: 21, category: "materiaal" });
+        regieTotaal += p;
+      };
+      regel("Arbeid", "alle gewerkte uren op het project", m.laborRevenue);
+      regel("Bouwmaterialen", "alle materialen op het project", m.purchaseRevenue);
+      regel("Overige werkzaamheden en diensten", "onderaannemers, huur, vervoer e.d.", m.otherRevenue - m.permitCost);
+      regel("Architect, landmeting en vergunning", "tegen kostprijs", m.permitCost);
+      // Eigen producten: geleverd zonder factuur per regel, de rest (al op een
+      // eerdere factuur) als één regel — die factuur gaat er hieronder weer af.
+      const geleverd = await db
+        .select({ name: projectDeliveries.productName, qty: projectDeliveries.qty, price: projectDeliveries.totalPriceEur })
+        .from(projectDeliveries)
+        .where(and(eq(projectDeliveries.projectId, projectId), isNull(projectDeliveries.reversedAt)))
+        .orderBy(asc(projectDeliveries.date));
+      let geleverdTotaal = 0;
+      for (const g of geleverd) {
+        const p = Number(g.price ?? 0);
+        if (p === 0) continue;
+        const qty = Number(g.qty ?? 1) || 1;
+        items.push({ name: g.name ?? "Geleverd product", description: "geleverd op het project", units: qty, price: Math.round((p / qty) * 1e6) / 1e6, taxRate: 21, category: "materiaal" });
+        geleverdTotaal += p;
+        regieTotaal += p;
+      }
+      const extraBovenop = (await db
+        .select({ s: sql<number>`coalesce(sum(${projectExtras.amountEur}), 0)::float8` })
+        .from(projectExtras)
+        .where(and(eq(projectExtras.projectId, projectId), eq(projectExtras.includedInWork, false))))[0]?.s ?? 0;
+      regel("Eigen producten op eerdere facturen", "zie de facturen hieronder", f.own.totalRevenue - Number(extraBovenop) - geleverdTotaal);
+    }
+  } else if (doel !== 0) {
     items.push({
       name: `Aanneemsom ${project.name}`,
       description: "het complete werk volgens overeenkomst",
@@ -978,7 +1023,7 @@ export async function createFinalSettlement(projectId: string, formData?: FormDa
   await db.insert(activities).values({
     type: "note",
     subject: `Eindafrekening opgesteld: ${project.name}`,
-    body: `Aanneemsom ${formatEUR(doel)} minus ${formatEUR(gefactureerd)} reeds gefactureerd en ${ontvangsten.length} voorschot(ten). Staat als concept klaar.`,
+    body: `${regie ? `Regie: werkelijk doorbelast ${formatEUR(regieTotaal)}` : `Aanneemsom ${formatEUR(doel)}`} minus ${formatEUR(gefactureerd)} reeds gefactureerd en ${ontvangsten.length} voorschot(ten). Staat als concept klaar.`,
     contactId: project.contactId ?? null,
     authorId: user.id,
   });

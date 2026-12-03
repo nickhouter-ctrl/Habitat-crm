@@ -1104,6 +1104,10 @@ export default async function ProjectDetailPage({
                   inputMode="decimal"
                   defaultValue={project.contractPriceEur ? String(project.contractPriceEur).replace(".", ",") : ""}
                 />
+                <label className="mt-1 flex items-start gap-2 text-xs text-muted">
+                  <input type="checkbox" name="contractIsBudget" defaultChecked={project.contractIsBudget} />
+                  <span>{uiT("Alleen begroting: afrekenen op werkelijke kosten (regie). De eindafrekening wordt dan wat er werkelijk is doorbelast, min voorschotten en facturen.")}</span>
+                </label>
               </Field>
               <Field
                 label={uiT("Werf / adres-alias")}
@@ -1441,7 +1445,11 @@ export default async function ProjectDetailPage({
               </div></FinancialInspect>
             </dl>
             <p className="mt-3 text-xs text-muted">{uiT("Deze voorschotruimte is dezelfde als bij Overzicht. Eigen productontvangsten blijven apart; brutowinst eigen producten telt niet mee als werkgeld.")}</p>
-              {targetRevenue > 0 && margins.totalRevenue > targetRevenue && (
+              {targetRevenue > 0 && margins.totalRevenue > targetRevenue && project.contractIsBudget && (
+                <p className="mt-2 text-xs text-warning">
+                  {uiT("Werkelijk doorbelast (")}{formatEUR(margins.totalRevenue)}{uiT(") ligt")} {formatEUR(margins.totalRevenue - targetRevenue)} {uiT("boven de begroting van")} {formatEUR(targetRevenue)}{uiT(". Er wordt afgerekend op werkelijke kosten.")} </p>
+              )}
+              {targetRevenue > 0 && margins.totalRevenue > targetRevenue && !project.contractIsBudget && (
                 <p className="mt-2 text-xs text-warning">
                   {uiT("⚠ Wat het werk moet opbrengen (")}{formatEUR(margins.totalRevenue)}{uiT(") ligt")} {formatEUR(margins.totalRevenue - targetRevenue)} {uiT("boven de aanneemprijs van")} {formatEUR(targetRevenue)} {uiT("— leg het verschil vast als meerwerk.")} </p>
               )}
