@@ -578,8 +578,10 @@ export default async function ProjectDetailPage({
     else urenGroepen.push({ week: t.weekSheetId, rows: [t] });
   }
 
+  // Losse kosten én inkoopfacturen (niet de uren-facturen: die staan bij de uren).
   const kostenPer = (wijze: "cash" | "invoice") =>
-    costRows.filter((c) => c.paymentMethod === wijze).reduce((sum, c) => sum + Number(c.amountEur ?? 0), 0);
+    costRows.filter((c) => c.paymentMethod === wijze).reduce((sum, c) => sum + Number(c.amountEur ?? 0), 0) +
+    materialPOs.filter((p) => p.paymentMethod === wijze).reduce((sum, p) => sum + poExVat(p).amount, 0);
   const kostenContant = kostenPer("cash");
   const kostenFactuur = kostenPer("invoice");
   const zichtbareCostRows = kostenFilter
@@ -2111,7 +2113,7 @@ export default async function ProjectDetailPage({
                   <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{uiT("Gekoppelde inkooporders")}</p>
                   <Table wrapperClassName="max-h-[22rem] overflow-y-auto rounded-lg border">
                     <TBody>
-                      {linkedPOs.map((p) => {
+                      {linkedPOs.filter((p) => !kostenFilter || p.countAsLabor || (p.paymentMethod === "cash") === (kostenFilter === "contant")).map((p) => {
                         // Uren-PO's worden als arbeid geboekt MET de 21%-aanname als de btw
                         // ontbreekt; toon hier dus hetzelfde bedrag als wat er meetelt.
                         const ex = p.countAsLabor
@@ -2172,7 +2174,7 @@ export default async function ProjectDetailPage({
                   </Table>
                 </div>
               )}
-              {costRows.length > 0 && (
+              {(costRows.length > 0 || materialPOs.length > 0) && (
                 renderPaymentFilter({welke: "kosten", actief: kostenFilter, contant: kostenContant, factuur: kostenFactuur})
               )}
               {costRows.length > 0 && zichtbareCostRows.length === 0 && (

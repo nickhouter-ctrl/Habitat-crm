@@ -722,6 +722,13 @@
       "when": 1796302097805,
       "tag": "0102_aanneemprijs_is_begroting",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796399695569,
+      "tag": "0103_inkoop_betaalwijze",
+      "breakpoints": true
     }
   ]
 }

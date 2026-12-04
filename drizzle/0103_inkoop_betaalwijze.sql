@@ -1,0 +1,1 @@
+ALTER TABLE "purchase_orders" ADD COLUMN "payment_method" "payment_method" DEFAULT 'invoice' NOT NULL;

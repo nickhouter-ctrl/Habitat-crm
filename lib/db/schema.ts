@@ -1355,6 +1355,9 @@ export const purchaseOrders = pgTable(
     /** Gekoppeld als arbeid/uren (bv. een bouwer-factuur): telt dan als arbeidskost
      * (via een uren-regel) i.p.v. materiaal, om dubbeltelling te voorkomen. */
     countAsLabor: boolean().notNull().default(false),
+    /** Hoe deze factuur/bon betaald is: contant of per factuur (bank). Telt mee
+     *  in het contant/factuur-overzicht van het project. Nick 04-12-2026. */
+    paymentMethod: paymentMethod().notNull().default("invoice"),
     /** AI-suggestie bij binnenkomst: voorgesteld project om aan te koppelen. */
     suggestedProjectId: uuid().references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
     /** AI-suggestie: 'labor' (uren) of 'material'. */
