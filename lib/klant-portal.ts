@@ -255,7 +255,7 @@ export async function klantProjectDetail(email: string, projectId: string) {
         approvedAt: projectExtras.approvedAt,
       })
       .from(projectExtras)
-      .where(and(eq(projectExtras.projectId, projectId), isNotNull(projectExtras.approvedAt)))
+      .where(and(eq(projectExtras.projectId, projectId), isNotNull(projectExtras.approvedAt), eq(projectExtras.includedInWork, false)))
       .orderBy(asc(projectExtras.approvedAt)),
   ]);
 
@@ -378,7 +378,7 @@ export async function klantKostenOverzicht(projectId: string): Promise<{
     db
       .select({ som: sql<string>`coalesce(sum(${projectExtras.amountEur}), 0)` })
       .from(projectExtras)
-      .where(and(eq(projectExtras.projectId, projectId), isNotNull(projectExtras.approvedAt))),
+      .where(and(eq(projectExtras.projectId, projectId), isNotNull(projectExtras.approvedAt), eq(projectExtras.includedInWork, false))),
   ]);
 
   const laborCost = tijdRows.reduce((s, t) => s + Number(t.hours ?? 0) * Number(t.hourlyCostEur ?? 0), 0);

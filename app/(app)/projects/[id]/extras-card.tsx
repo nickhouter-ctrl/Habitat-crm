@@ -30,7 +30,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { db } from "@/lib/db";
 import { projectExtras } from "@/lib/db/schema";
 import { formatEUR } from "@/lib/utils";
-import { addProjectExtra, deleteProjectExtra, toggleProjectExtraApproved } from "../actions";
+import { addProjectExtra, deleteProjectExtra, toggleProjectExtraApproved, toggleProjectExtraInWork } from "../actions";
 
 export async function ProjectExtrasCard({ projectId }: { projectId: string }) {
   const uiDateLocale = await datumTaal();
@@ -41,8 +41,11 @@ export async function ProjectExtrasCard({ projectId }: { projectId: string }) {
     .where(eq(projectExtras.projectId, projectId))
     .orderBy(asc(projectExtras.date));
 
-  const totaal = regels.reduce((s, r) => s + Number(r.amountEur ?? 0), 0);
-  const kost = regels.reduce((s, r) => s + Number(r.costEur ?? 0), 0);
+  // Regels die al in het afgeboekte werk zitten tellen niet bovenop.
+  const bovenop = regels.filter((r) => !r.includedInWork);
+  const totaal = bovenop.reduce((s, r) => s + Number(r.amountEur ?? 0), 0);
+  const kost = bovenop.reduce((s, r) => s + Number(r.costEur ?? 0), 0);
+  const inWerk = regels.filter((r) => r.includedInWork).reduce((s, r) => s + Number(r.amountEur ?? 0), 0);
   const zonderAkkoord = regels.filter((r) => !r.approvedAt);
 
   return (
@@ -51,6 +54,7 @@ export async function ProjectExtrasCard({ projectId }: { projectId: string }) {
         <CardTitle>{uiT("Meerwerk")}</CardTitle>
         <span className="text-xs text-muted">
           {uiT("buiten de aanneemsom · komt op de eindafrekening bovenop")} {totaal > 0 ? uiT(" · {v0} ex. btw{v1}", { v0: formatEUR(totaal), v1: kost > 0 ? ` (kostprijs ${formatEUR(kost)})` : "" }) : ""}
+          {inWerk > 0 ? uiT(" · {v0} zit al in het afgeboekte werk", { v0: formatEUR(inWerk) }) : ""}
         </span>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -81,6 +85,15 @@ export async function ProjectExtrasCard({ projectId }: { projectId: string }) {
                   <Td>
                     <span className="font-medium">{r.description}</span>
                     {r.note ? <span className="block text-xs text-muted">{r.note}</span> : null}
+                    <form action={toggleProjectExtraInWork.bind(null, projectId, r.id, !r.includedInWork)} className="mt-1">
+                      <button type="submit" className="text-left" title={uiT("Wisselen: komt bovenop / zit al in het afgeboekte werk")}>
+                        {r.includedInWork ? (
+                          <Badge tone="neutral">{uiT("zit al in afgeboekt werk")}</Badge>
+                        ) : (
+                          <Badge tone="info">{uiT("komt bovenop")}</Badge>
+                        )}
+                      </button>
+                    </form>
                   </Td>
                   <Td className="text-right tabular-nums text-muted">
                     {r.costEur != null ? formatEUR(Number(r.costEur)) : "—"}
@@ -138,6 +151,10 @@ export async function ProjectExtrasCard({ projectId }: { projectId: string }) {
           <label className="mt-1 flex items-center gap-2 text-sm lg:col-span-5">
             <input type="checkbox" name="approved" />
             <span>{uiT("De klant is hiermee akkoord")}</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm lg:col-span-5">
+            <input type="checkbox" name="inWork" />
+            <span>{uiT("Zit al in het afgeboekte werk (uren en materiaal staan al op het project) — niet nog eens rekenen")}</span>
           </label>
         </form>
       </CardContent>

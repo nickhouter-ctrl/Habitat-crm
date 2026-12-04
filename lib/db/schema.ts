@@ -1265,6 +1265,13 @@ export const projects = pgTable(
     /** Afgesproken aanneemprijs (ex. BTW), optioneel. Indien gezet is dit het
      * omzetdoel; anders valt het doel terug op het offertetotaal. */
     contractPriceEur: numeric({ precision: 14, scale: 2 }),
+    /**
+     * Aanneemprijs is alleen een begroting: er wordt afgerekend op werkelijke
+     * kosten (regie). De eindafrekening wordt dan al het doorbelaste werk +
+     * producten + meerwerk, min wat al gefactureerd of vooruitbetaald is —
+     * niet de aanneemprijs. Silvestre, Nick 03-12-2026.
+     */
+    contractIsBudget: boolean().notNull().default(false),
     /** Begrote uren (optioneel) — om uren-voortgang tegen af te zetten. */
     budgetHours: numeric({ precision: 8, scale: 2 }),
     /** Onvoorzien-percentage op de begroting (bv. 8) — als aparte regel meegerekend. */
@@ -1348,6 +1355,9 @@ export const purchaseOrders = pgTable(
     /** Gekoppeld als arbeid/uren (bv. een bouwer-factuur): telt dan als arbeidskost
      * (via een uren-regel) i.p.v. materiaal, om dubbeltelling te voorkomen. */
     countAsLabor: boolean().notNull().default(false),
+    /** Hoe deze factuur/bon betaald is: contant of per factuur (bank). Telt mee
+     *  in het contant/factuur-overzicht van het project. Nick 04-12-2026. */
+    paymentMethod: paymentMethod().notNull().default("invoice"),
     /** AI-suggestie bij binnenkomst: voorgesteld project om aan te koppelen. */
     suggestedProjectId: uuid().references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
     /** AI-suggestie: 'labor' (uren) of 'material'. */
@@ -1688,6 +1698,13 @@ export const projectExtras = pgTable(
     approvedAt: timestamp({ withTimezone: true }),
     approvedNote: text(),
     note: text(),
+    /**
+     * Zit al in het afgeboekte werk (regie/voorschot: de uren en materialen
+     * staan al op het project). De regel laat zien WAT er buiten de begroting
+     * viel, maar telt niet nog eens mee in omzet, voorschot of eindafrekening —
+     * anders betaalt de klant het dubbel. Silvestre, Nick 03-12-2026.
+     */
+    includedInWork: boolean().notNull().default(false),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },

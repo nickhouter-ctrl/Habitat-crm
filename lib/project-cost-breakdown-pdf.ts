@@ -11,7 +11,7 @@ import { formatEUR } from "@/lib/utils";
 /**
  * Intern kostenoverzicht: wat het project ons tot nu toe ÉCHT heeft gekost,
  * uitgesplitst per arbeider/ploeg, per leverancier en per productgroep, met een
- * totaal mét en zónder kozijnen en eigen producten. Zelfde bronnen en
+ * totaal mét en zónder eigen producten (kop noemt "kozijnen" alleen als die er zijn). Zelfde bronnen en
  * indeling als het voorschotoverzicht (projectCostStreams); uren tegen het
  * werkelijk betaalde tarief. Nooit naar de klant.
  */
@@ -114,6 +114,9 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
   if (!b) return null;
   const has = (n: number) => Math.abs(n) >= 0.01;
   const E = formatEUR, H = (n: number) => n.toLocaleString("nl-NL", { maximumFractionDigits: 1 });
+  // "Kozijnen" alleen noemen als er echt kozijnen geboekt zijn; anders is het verwarrend.
+  const prod = b.products.some((p) => p.group === "windows") ? "kozijnen en eigen producten" : "eigen producten";
+  const Prod = prod[0].toUpperCase() + prod.slice(1);
   const tables: ReportTable[] = [
     {
       title: "1. Arbeid per arbeider of ploeg",
@@ -124,7 +127,7 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
     },
     {
       title: "2. Materialen en diensten per leverancier",
-      subtitle: "Bouwmaterialen, inkoop derden, onderaannemers, huur en vervoer. Zonder architect/vergunning, kozijnen en eigen producten.",
+      subtitle: `Bouwmaterialen, inkoop derden, onderaannemers, huur en vervoer. Architect/vergunning en ${prod} staan apart.`,
       columns: [{ header: "Leverancier", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [...b.suppliers.map((s) => [s.name, E(s.cost)]),
         ...(has(b.reconcile) ? [["Afronding / toerekening", E(b.reconcile)]] : []),
@@ -141,9 +144,10 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
       emphasizeRow: (r) => r === b.permits.length + (has(b.permitReconcile) ? 1 : 0),
     },
     {
-      title: "4. Kozijnen en eigen producten",
+      title: `4. ${Prod}`,
+      subtitle: "Ons eigen assortiment (balustrades, deuren, badkamer, verlichting e.d.), tegen kostprijs.",
       columns: [{ header: "Productgroep", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
-      rows: [...b.products.map((p) => [p.name, E(p.cost)]), ["Totaal kozijnen en eigen producten", E(b.productTotal)]],
+      rows: [...b.products.map((p) => [p.name, E(p.cost)]), [`Totaal ${prod}`, E(b.productTotal)]],
       emphasizeRow: (r) => r === b.products.length,
       emptyText: "Geen eigen producten geboekt.",
     },
@@ -152,8 +156,8 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
       columns: [{ header: "Omschrijving", flex: 4 }, { header: "Kosten", flex: 1.5, align: "right" }],
       rows: [["Arbeid", E(b.laborTotal)], ["Materialen en diensten", E(b.materialTotal)],
         ["Architect, landmeting en vergunning", E(b.permitTotal)],
-        ["Totaal zonder kozijnen en eigen producten", E(b.exclProducts)], ["Kozijnen en eigen producten", E(b.productTotal)],
-        ["Totaal met kozijnen en eigen producten", E(b.inclProducts)]],
+        [`Totaal zonder ${prod}`, E(b.exclProducts)], [Prod, E(b.productTotal)],
+        [`Totaal met ${prod}`, E(b.inclProducts)]],
       emphasizeRow: (r) => r === 3 || r === 5,
     },
   ];
@@ -162,8 +166,8 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
     subtitle: "Wat het project ons tot nu toe echt heeft gekost · alleen intern · bedragen ex. btw",
     generatedAt: new Date(), typography: "readable",
     kpis: [
-      { label: "Zonder kozijnen en eigen producten", value: E(b.exclProducts) },
-      { label: "Met kozijnen en eigen producten", value: E(b.inclProducts) },
+      { label: `Zonder ${prod}`, value: E(b.exclProducts) },
+      { label: `Met ${prod}`, value: E(b.inclProducts) },
       { label: "Uren", value: H(b.laborHours) },
     ],
     tables,

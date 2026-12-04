@@ -708,6 +708,27 @@
       "when": 1795688456071,
       "tag": "0100_puzzling_exodus",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796301704610,
+      "tag": "0101_meerwerk_in_afgeboekt_werk",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796302097805,
+      "tag": "0102_aanneemprijs_is_begroting",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796399695569,
+      "tag": "0103_inkoop_betaalwijze",
+      "breakpoints": true
     }
   ]
 }

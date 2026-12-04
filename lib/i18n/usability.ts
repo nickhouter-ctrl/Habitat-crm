@@ -400,6 +400,21 @@ const rows: [string, string, string][] = [
   ["Afgeboekt werk verbouwing", "Renovation work charged", "Trabajo de reforma descontado"],
   ["Totaal verbouwing", "Total renovation", "Total reforma"],
   ["Berichten en taken voor collega’s", "Messages and tasks for colleagues", "Mensajes y tareas para compañeros"],
+  ["architect/vergunning", "architect/permit", "arquitecto/licencia"],
+  ["Overige projectkosten (met opslag)", "Other project costs (with markup)", "Otros costes del proyecto (con margen)"],
+  ["Architect, landmeting en vergunning (tegen kostprijs, geen opslag)", "Architect, survey and permit (at cost, no markup)", "Arquitecto, topografía y licencia (a coste, sin margen)"],
+  ["waarvan architect/vergunning (geen opslag)", "of which architect/permit (no markup)", "de los cuales arquitecto/licencia (sin margen)"],
+  ["Onderaannemers, huur en vervoer met de ingestelde opslag. Architect, landmeting en vergunning tegen kostprijs.", "Subcontractors, rental and transport with the configured markup. Architect, survey and permit at cost.", "Subcontratas, alquiler y transporte con el margen configurado. Arquitecto, topografía y licencia a coste."],
+  ["Meerwerk dat al in het afgeboekte werk zit (telt niet extra mee)", "Additional work already included in booked work (not counted again)", "Trabajos adicionales ya incluidos en el trabajo registrado (no cuentan de nuevo)"],
+  ["Alleen begroting: afrekenen op werkelijke kosten (regie). De eindafrekening wordt dan wat er werkelijk is doorbelast, min voorschotten en facturen.", "Budget only: settle on actual costs (cost-plus). The final settlement is then what was actually charged, less advances and invoices.", "Solo previsión: liquidar según costes reales (administración). La liquidación final será lo realmente repercutido, menos anticipos y facturas."],
+  ["Werkelijk doorbelast (", "Actually charged (", "Realmente repercutido ("],
+  ["boven de begroting van", "above the budget of", "por encima de la previsión de"],
+  [". Er wordt afgerekend op werkelijke kosten.", ". Settlement is based on actual costs.", ". Se liquida según costes reales."],
+  [" · {v0} zit al in het afgeboekte werk", " · {v0} already included in booked work", " · {v0} ya incluido en el trabajo registrado"],
+  ["Wisselen: komt bovenop / zit al in het afgeboekte werk", "Toggle: on top / already included in booked work", "Cambiar: adicional / ya incluido en el trabajo registrado"],
+  ["zit al in afgeboekt werk", "already in booked work", "ya en trabajo registrado"],
+  ["komt bovenop", "on top", "adicional"],
+  ["Zit al in het afgeboekte werk (uren en materiaal staan al op het project) — niet nog eens rekenen", "Already included in booked work (hours and materials are already on the project) — do not charge again", "Ya incluido en el trabajo registrado (horas y material ya están en el proyecto) — no cobrar de nuevo"],
 ];
 
 export const usabilityEn: Dictionary = Object.fromEntries(rows.map(([key,en]) => [key,en]));

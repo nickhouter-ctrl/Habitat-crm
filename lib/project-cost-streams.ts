@@ -32,7 +32,7 @@ export function splitPurchaseCost(po: Purchase, amount = poExVatAmount(po)): Spl
   if (total > 0) for (const it of lines) {
     let group = classify(goods(it.name,it.productId,it.sku));
     if (group === "material" && context !== "material" && context !== "permits" && !service.test(it.name)
-      && !/\b(tegels?|lijm|cement|hout|bouwmaterial\w*|tiles?|adhesive|bricks?|plaster|materiales?)\b/i.test(it.name)) group = context;
+      && !/\b(tegels?|lijm|cement|hout|bouwmaterial\w*|tiles?|adhesive|bricks?|plaster|materiales?|materialen)\b/i.test(it.name)) group = context;
     weights.set(group,(weights.get(group)??0)+Math.abs(it.units*it.unitPrice)/total);
   } else weights.set(context,1);
   const entries = [...weights]; let allocated = 0;
