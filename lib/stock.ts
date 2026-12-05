@@ -67,7 +67,7 @@ export async function getReservedStockByProduct(): Promise<Map<string, number>> 
     }),
     db.query.documents.findMany({
       where: and(
-        inArray(documents.kind, ["invoice", "deliverynote"]),
+        inArray(documents.kind, ["invoice", "deliverynote", "fondos"]),
         isNotNull(documents.stockAppliedAt),
       ),
       columns: { kind: true, status: true, items: true, projectId: true, reservedAt: true, stockAppliedAt: true },

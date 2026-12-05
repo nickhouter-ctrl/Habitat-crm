@@ -20,7 +20,7 @@ export function reservedStockGroups(docs: StockReservationDocument[]) {
   for (const doc of docs) {
     const reserved = isReservedEstimate(doc);
     // A draft/unbooked invoice or delivery note does not fulfil a reservation.
-    const booked = ["invoice", "deliverynote"].includes(doc.kind) && doc.stockAppliedAt != null;
+    const booked = ["invoice", "deliverynote", "fondos"].includes(doc.kind) && doc.stockAppliedAt != null;
     if (!reserved && !booked) continue;
     for (const item of normalizeDocItems(doc.items)) {
       const units = Number(item.units);

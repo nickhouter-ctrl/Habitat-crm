@@ -311,7 +311,7 @@ export default async function DocumentDetailPage({
   // verkoop al uit de voorraad gehaald en zou de melding dubbel tellen.
   // Ook niet op creditnota's/fondos: die verbruiken geen voorraad (een
   // creditnota boekt juist terug), dus "nodig X / bestellen" slaat daar nergens op.
-  const consumesStock = doc.kind !== "creditnote" && doc.kind !== "fondos";
+  const consumesStock = doc.kind !== "creditnote";
   const lowStock = (doc.stockAppliedAt || !consumesStock ? [] : items)
     .map((it) => {
       const info = it.productId
@@ -1066,7 +1066,7 @@ export default async function DocumentDetailPage({
                       {uiT("Deze factuur is deels gecrediteerd. Dit crediteert ook het restant en zet een aangepaste conceptfactuur klaar met alle originele regels — beide blijven concept totdat jij ze controleert en verstuurt.")} </p>
                   </form>
                 )}
-              {(doc.kind === "deliverynote" || doc.kind === "invoice") && doc.stockAppliedAt && (
+              {(doc.kind === "deliverynote" || doc.kind === "invoice" || doc.kind === "fondos") && doc.stockAppliedAt && (
                 <div className="space-y-1">
                   <p className="text-xs text-success">
                     {uiT("✓ Voorraad afgeboekt op")} {new Date(doc.stockAppliedAt).toLocaleDateString(uiDateLocale, { day: "numeric", month: "short", year: "numeric" })}
