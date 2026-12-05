@@ -366,7 +366,7 @@ export async function updateDocument(id: string, formData: FormData) {
     where: eq(documents.id, id),
     columns: { kind: true, stockAppliedAt: true, items: true },
   });
-  const wasBooked = old?.kind === "invoice" && !!old.stockAppliedAt;
+  const wasBooked = !!old && boektVoorraadAf(old.kind) && !!old.stockAppliedAt;
   const wasBookedCredit = old?.kind === "creditnote" && !!old.stockAppliedAt;
 
   const { values } = buildValues(parsed.data);
@@ -403,8 +403,8 @@ export async function updateDocument(id: string, formData: FormData) {
   // Voorraad bijtrekken: oude afboeking terugdraaien en de NIEUWE regels opnieuw
   // afboeken. Netto verandert de voorraad precies met het verschil (geen dubbele
   // afboeking dankzij de atomaire claim in bookStockOutInternal).
-  if (wasBooked && values.kind === "invoice") {
-    await addBackStockForItems(old!.items); // oude aantallen terug op voorraad
+  if (wasBooked && values.kind === old!.kind) {
+    await addBackStockForItems(await voorraadRegels(old!.items, old!.kind)); // oude aantallen terug op voorraad
     await db.update(documents).set({ stockAppliedAt: null }).where(eq(documents.id, id));
     await bookStockOutInternal(id, user.id, { auto: true }); // nieuwe aantallen afboeken
   } else if (wasBookedCredit && values.kind === "creditnote") {
@@ -884,7 +884,7 @@ export async function setDocumentStatus(id: string, formData: FormData) {
   // Voorraad sluitend: een factuur boekt de voorraad automatisch af zodra hij
   // verzonden of betaald is. Idempotent + per-deal-bescherming zit in de helper,
   // dus dubbel aanroepen (sent → later paid) is veilig.
-  if (doc.kind === "invoice" && (status === "sent" || status === "paid")) {
+  if (boektVoorraadAf(doc.kind) && (status === "sent" || status === "paid")) {
     await bookStockOutInternal(id, user.id, { auto: true });
   } else if (doc.kind === "creditnote" && (status === "sent" || status === "paid")) {
     // Creditnota = retour → voorraad weer bijboeken (idempotent).
@@ -928,12 +928,11 @@ export async function markDocumentSentNoEmail(id: string) {
     })
     .where(eq(documents.id, id));
 
-  if (doc.kind === "invoice") {
+  if (boektVoorraadAf(doc.kind)) {
     await bookStockOutInternal(id, user.id, { auto: true });
   } else if (doc.kind === "creditnote") {
     await bookStockInForCreditNote(id, user.id, { auto: true });
   }
-  // fondos: geen voorraadeffect — puur status → verstuurd.
 
   await syncDealFromDocument(doc.dealId, { kind: doc.kind, status: "sent", totalEur: doc.totalEur });
   revalidateAround(doc.kind as DocKind, id);
@@ -1101,7 +1100,7 @@ export async function sendDocument(id: string) {
 
   // Voorraad sluitend: een verstuurde factuur boekt de voorraad af (idempotent
   // + per-deal-bescherming in de helper, dus veilig als 'ie al geboekt was).
-  if (doc.kind === "invoice") {
+  if (boektVoorraadAf(doc.kind)) {
     await bookStockOutInternal(id, user.id, { auto: true });
   } else if (doc.kind === "creditnote") {
     await bookStockInForCreditNote(id, user.id, { auto: true });
@@ -1811,6 +1810,40 @@ type StockOutResult =
  * geblokkeerd (backorders bestaan), maar wél gesignaleerd in de activiteit en
  * het data-gezondheidsrapport.
  */
+/** Welke documenten de voorraad afboeken: facturen en provisión de fondos. */
+function boektVoorraadAf(kind: string): boolean {
+  return kind === "invoice" || kind === "fondos";
+}
+
+/**
+ * De regels zoals ze de voorraad raken. Een factuur die een provisión de fondos
+ * verrekent (regel met advanceRef) bevat vaak dezelfde producten nog eens; wat
+ * die fondos al afboekte gaat er hier af, anders gaan de stuks twee keer van de
+ * voorraad. Afboeken, terugdraaien en bewerken gebruiken allemaal deze functie,
+ * zodat ze elkaar precies opheffen.
+ */
+async function voorraadRegels(items: unknown, kind: string): Promise<DocumentLineItem[]> {
+  const regels = normalizeDocItems(items);
+  if (kind !== "invoice") return regels;
+  const refs = [...new Set(regels.map((it) => it.advanceRef).filter((r): r is string => !!r))];
+  if (refs.length === 0) return regels;
+  const fondos = await db.query.documents.findMany({
+    where: and(inArray(documents.id, refs), eq(documents.kind, "fondos"), isNotNull(documents.stockAppliedAt)),
+    columns: { items: true },
+  });
+  const al = new Map<string, number>();
+  for (const f of fondos) for (const it of normalizeDocItems(f.items)) {
+    if (it.productId && it.units) al.set(it.productId, (al.get(it.productId) ?? 0) + Number(it.units));
+  }
+  if (al.size === 0) return regels;
+  return regels.map((it) => {
+    if (!it.productId || !it.units || !al.get(it.productId)) return it;
+    const af = Math.min(Number(it.units), al.get(it.productId)!);
+    al.set(it.productId, al.get(it.productId)! - af);
+    return { ...it, units: Number(it.units) - af };
+  });
+}
+
 async function bookStockOutInternal(
   docId: string,
   userId: string,
@@ -1818,11 +1851,12 @@ async function bookStockOutInternal(
 ): Promise<StockOutResult> {
   const doc = await db.query.documents.findFirst({ where: eq(documents.id, docId) });
   if (!doc) return { ok: false, reason: "not-found" };
-  // Alleen facturen boeken de voorraad definitief af. Offertes reserveren (apart),
-  // pakbonnen zijn enkel een leverdocument.
-  if (doc.kind !== "invoice") return { ok: false, reason: "wrong-kind" };
+  // Facturen en provisión de fondos boeken de voorraad af (Nick 05-12: "bij
+  // provisión de fondos ook graag de materialen afboeken" — de goederen gaan
+  // dan de deur uit). Offertes reserveren (apart), pakbonnen zijn een leverdocument.
+  if (!boektVoorraadAf(doc.kind)) return { ok: false, reason: "wrong-kind" };
 
-  const lines = normalizeDocItems(doc.items).filter((it) => it.productId && it.units);
+  const lines = (await voorraadRegels(doc.items, doc.kind)).filter((it) => it.productId && it.units);
   if (lines.length === 0) return { ok: false, reason: "no-products" };
 
   // Dubbel-boeking-bescherming per LOGISCHE VERKOOP (offerte-keten). Een offerte →
@@ -1845,9 +1879,9 @@ async function bookStockOutInternal(
           or(eq(documents.id, rootId), eq(documents.sourceDocumentId, rootId)),
           isNotNull(documents.stockAppliedAt),
           ne(documents.id, docId),
-          // Alleen FACTUREN blokkeren: een creditnota in de keten boekte juist
-          // terug en mag een (her)afboeking niet tegenhouden.
-          eq(documents.kind, "invoice"),
+          // Alleen facturen/fondos blokkeren: een creditnota in de keten boekte
+          // juist terug en mag een (her)afboeking niet tegenhouden.
+          inArray(documents.kind, ["invoice", "fondos"]),
         ),
       );
     // Fase-/deelfacturen met DISJUNCTE regels dekken andere goederen en mogen wél
@@ -1911,7 +1945,7 @@ async function bookStockOutInternal(
 
   await db.insert(activities).values({
     type: "note",
-    subject: `Voorraad afgeboekt — ${doc.kind === "invoice" ? "factuur" : "pakbon"} ${doc.docNumber ?? ""}`.trim(),
+    subject: `Voorraad afgeboekt — ${doc.kind === "invoice" ? "factuur" : doc.kind === "fondos" ? "provisión de fondos" : "pakbon"} ${doc.docNumber ?? ""}`.trim(),
     body:
       `${applied} productregel(s) van de voorraad afgehaald${opts.auto ? " (automatisch bij statuswijziging)" : ""}.` +
       (negatives.length ? ` ⚠ Voorraad nu negatief voor: ${negatives.join(", ")}.` : ""),
@@ -2180,7 +2214,7 @@ export async function reverseStockOutFromDocument(id: string) {
   // Een factuur/pakbon boekte AF → terugdraaien zet erbij (+). Een creditnota
   // boekte BIJ → terugdraaien haalt er weer af (−). Vandaar de richting.
   const dir = doc.kind === "creditnote" ? -1 : 1;
-  for (const it of normalizeDocItems(doc.items)) {
+  for (const it of await voorraadRegels(doc.items, doc.kind)) {
     if (!it.productId || !it.units) continue;
     const prod = await db.query.products.findFirst({ where: eq(products.id, it.productId) });
     const hasVariants =
@@ -2211,7 +2245,7 @@ export async function reverseStockOutFromDocument(id: string) {
   }
   await db.insert(activities).values({
     type: "note",
-    subject: `Voorraad-afboeking teruggedraaid — ${doc.kind === "invoice" ? "factuur" : "pakbon"} ${doc.docNumber ?? ""}`.trim(),
+    subject: `Voorraad-afboeking teruggedraaid — ${doc.kind === "invoice" ? "factuur" : doc.kind === "fondos" ? "provisión de fondos" : "pakbon"} ${doc.docNumber ?? ""}`.trim(),
     documentId: id,
     contactId: doc.contactId,
     authorId: user.id,

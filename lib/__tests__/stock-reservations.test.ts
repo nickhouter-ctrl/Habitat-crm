@@ -25,4 +25,7 @@ describe("stock reservations shown on product list and detail", () => {
     expect(remaining([{ ...estimate, items: JSON.stringify(JSON.stringify(estimate.items)) }])).toBe(148);
     expect(remaining([estimate, { ...estimate, kind: "invoice", stockAppliedAt: new Date(), items: [{ productId: "xps", units: 200 }] }])).toBe(0);
   });
+  it("een verstuurde provisión de fondos vervult de reservering ook (05-12)", () => {
+    expect(remaining([estimate, { ...estimate, kind: "fondos", stockAppliedAt: new Date(), items: [{ productId: "xps", units: 200 }] }])).toBe(0);
+  });
 });
