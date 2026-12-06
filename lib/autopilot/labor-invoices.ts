@@ -392,6 +392,12 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
             .set({ attachments: sql`coalesce(${purchaseOrders.attachments}, '[]'::jsonb) || ${JSON.stringify([{ ...copied, uploadedAt: new Date().toISOString() }])}::jsonb` })
             .where(eq(purchaseOrders.id, res.purchaseOrderId));
           await db.update(purchaseInvoiceReviews).set({ decisionNote: `Autopilot: ${p.summary} (urenstaat ${p.sheet!.filename})` }).where(eq(purchaseInvoiceReviews.id, r.id));
+          // Stond de urenstaat zelf ook als kaart in de wachtrij (de mail-lezer
+          // zag hem als factuur)? Die is nu verwerkt via deze factuur — weg ermee,
+          // anders lijkt het alsof er nog iets goedgekeurd moet worden (06-12).
+          await db.update(purchaseInvoiceReviews)
+            .set({ status: "ignored", decidedAt: new Date(), decidedVia: "agent", decisionNote: `Urenstaat bij factuur ${invoiceLabel(r)} — verwerkt door de autopilot`, updatedAt: new Date() })
+            .where(and(eq(purchaseInvoiceReviews.mailAttachmentId, p.sheet!.attachmentId), eq(purchaseInvoiceReviews.status, "pending")));
           // Meteen als concept in Holded, met factuur + urenstaat in één PDF (Nick 21-11).
           try {
             const notesPerProject = new Map<string, string[]>();
