@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { Upload } from "tus-js-client";
+import { putSignedUpload } from "@/lib/signed-put-upload";
 import { useT } from "@/components/taal-provider";
 import { signFollowupLargePdfUpload, signFollowupPdfUpload } from "./actions";
 
@@ -48,20 +48,7 @@ export function PdfBijlagen({ bibliotheek, gekozen, onChange, downloadLinks, onD
       let path: string;
       if (file.size > 25 * 1024 * 1024) {
         const sign = await signFollowupLargePdfUpload(file.name, file.type || "application/pdf", file.size);
-        await new Promise<void>((resolve, reject) => {
-          const upload = new Upload(file, {
-            endpoint: sign.endpoint,
-            headers: { "x-signature": sign.token },
-            metadata: { bucketName: sign.bucketName, objectName: sign.objectPath, contentType: "application/pdf", cacheControl: "3600" },
-            chunkSize: 6 * 1024 * 1024,
-            retryDelays: [0, 3000, 5000, 10000, 20000],
-            removeFingerprintOnSuccess: true,
-            onProgress: (sent, total) => setVoortgang(Math.round(((fileIndex + sent / total) / fileCount) * 100)),
-            onError: reject,
-            onSuccess: () => resolve(),
-          });
-          upload.start();
-        });
+        await putSignedUpload(sign.signedUrl, file, (f) => setVoortgang(Math.round(((fileIndex + f) / fileCount) * 100)));
         path = sign.path;
       } else {
         const sign = await signFollowupPdfUpload(file.name, file.type || "application/pdf");
