@@ -22,11 +22,37 @@
  * de hash en valt de buitenste na een herlaad terug op zijn standaardtab.
  * Schakelen blijft client-side (alleen `replaceState`), dus zonder serverronde.
  */
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 type TabsCtx = { active: string; setActive: (id: string) => void; prefix: string };
+
+/**
+ * Terugkeren op dezelfde tab na opslaan of filteren (Nick 08-12-2026: "dit
+ * gebeurt vaker"). Een server-action die `redirect("/x/123?saved=1")` doet, of
+ * een filterlink zonder ?section=…, liet je steeds op de eerste tab landen.
+ * Daarom onthouden we vlak vóór een formulierverzending of een link naar
+ * dezelfde pagina welke tab open stond; komt de pagina binnen twee minuten
+ * terug zónder eigen tabkeuze in de URL, dan openen we die tab weer.
+ * Een expliciete tab in de URL wint altijd.
+ */
+const TERUG_MS = 2 * 60_000;
+const terugSleutel = (param: string | undefined, ids: string[] | undefined) =>
+  `tabs-terug:${window.location.pathname}:${param ?? "#"}:${(ids ?? []).join(",")}`;
+function onthoudTab(param: string | undefined, ids: string[] | undefined, tab: string) {
+  try { sessionStorage.setItem(terugSleutel(param, ids), JSON.stringify({ tab, t: Date.now() })); } catch { /* geen opslag: gewoon de standaardtab */ }
+}
+function haalOnthoudenTab(param: string | undefined, ids: string[] | undefined): string | null {
+  try {
+    const key = terugSleutel(param, ids);
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    sessionStorage.removeItem(key);
+    const { tab, t } = JSON.parse(raw) as { tab?: string; t?: number };
+    return tab && t && Date.now() - t < TERUG_MS && (!ids || ids.includes(tab)) ? tab : null;
+  } catch { return null; }
+}
 const Ctx = createContext<TabsCtx | null>(null);
 
 export function TabsRoot({
@@ -46,11 +72,13 @@ export function TabsRoot({
 }) {
   const [active, setActive] = useState(defaultTab);
   const prefix = useId();
+  const activeRef = useRef(active);
+  useEffect(() => { activeRef.current = active; }, [active]);
 
   // Bij binnenkomst met een #hash (deep-link of terugkeer van een server-action)
   // de bijbehorende tab openen.
   useEffect(() => {
-    const applyLocation = (url: URL) => {
+    const applyLocation = (url: URL, herstel = false) => {
       let gevraagd: string | null = null;
       try { gevraagd = param ? url.searchParams.get(param) : decodeURIComponent(url.hash.replace(/^#/, "")); } catch { /* malformed link: keep the default */ }
       // Is de hash de naam van een tab van de BUITENSTE tabs (#uren), dan is het
@@ -73,9 +101,20 @@ export function TabsRoot({
           gevraagd = panel?.getAttribute("data-tab-panel") ?? gevraagd;
         } catch { /* malformed anchor: keep the default */ }
       }
-      setActive(gevraagd && (!ids || ids.includes(gevraagd)) ? gevraagd : defaultTab);
+      if (gevraagd && (!ids || ids.includes(gevraagd))) { setActive(gevraagd); return; }
+      // Geen (geldige) tab in de URL: kwamen we net terug van opslaan of filteren?
+      const terug = herstel ? haalOnthoudenTab(param, ids) : null;
+      if (terug) {
+        setActive(terug);
+        // Ook in de URL zetten, zodat herladen en volgende rondes op deze tab blijven.
+        const nu = new URL(window.location.href);
+        if (param) nu.searchParams.set(param, terug); else if (!nu.hash) nu.hash = terug;
+        history.replaceState(history.state, "", `${nu.pathname}${nu.search}${nu.hash}`);
+        return;
+      }
+      setActive(defaultTab);
     };
-    const read = () => applyLocation(new URL(window.location.href));
+    const read = () => applyLocation(new URL(window.location.href), true);
     // Next's client navigation can update an anchor with pushState, which does
     // not emit hashchange. Reveal its destination before the link navigates.
     const clicked = (event: MouseEvent) => {
@@ -83,7 +122,12 @@ export function TabsRoot({
       const anchor = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
       if (!anchor || anchor.target && anchor.target !== "_self" || anchor.hasAttribute("download")) return;
       const url = new URL(anchor.href);
-      if (url.origin === window.location.origin && url.pathname === window.location.pathname && url.hash) applyLocation(url);
+      if (url.origin !== window.location.origin || url.pathname !== window.location.pathname) return;
+      // Link naar dezelfde pagina zonder eigen tabkeuze (filter, sortering,
+      // bewerken): na de navigatie op de huidige tab terugkomen.
+      const eigenKeuze = param ? url.searchParams.has(param) : !!url.hash;
+      if (!eigenKeuze) onthoudTab(param, ids, activeRef.current);
+      if (url.hash) applyLocation(url);
     };
     read();
     window.addEventListener("hashchange", read);
@@ -114,7 +158,10 @@ export function TabsRoot({
     [param, prefix],
   );
 
-  return <div className={className}><Ctx.Provider value={{ active, setActive: change, prefix }}>{children}</Ctx.Provider></div>;
+  // Formulier verzonden (server-action, GET-filter): onthoud de tab voor de terugweg.
+  const opVerzenden = useCallback(() => onthoudTab(param, ids, activeRef.current), [param, ids]);
+
+  return <div className={className} onSubmitCapture={opVerzenden}><Ctx.Provider value={{ active, setActive: change, prefix }}>{children}</Ctx.Provider></div>;
 }
 
 export type TabItem = { id: string; label: string; icon?: ReactNode; badge?: ReactNode };
