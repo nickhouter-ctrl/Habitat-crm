@@ -104,6 +104,8 @@ export async function loadProjectCostBreakdown(projectId: string) {
     products, productTotal,
     exclProducts: r2(work + permitTotal + permitReconcile),
     inclProducts: r2(work + permitTotal + permitReconcile + productTotal),
+    received: r2(current.cover.totalReceived),
+    difference: r2(current.cover.totalReceived - (work + permitTotal + permitReconcile + productTotal)),
   };
 }
 
@@ -118,6 +120,21 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
   const prod = b.products.some((p) => p.group === "windows") ? "kozijnen en eigen producten" : "eigen producten";
   const Prod = prod[0].toUpperCase() + prod.slice(1);
   const tables: ReportTable[] = [
+    {
+      title: "Ontvangen tegenover echt uitgegeven",
+      subtitle: "Alles wat de klant heeft betaald (ex. btw) tegenover wat wij er echt aan hebben uitgegeven. Architect, landmeting en vergunning staan apart: dat zijn extra kosten naast de bouw.",
+      columns: [{ header: "Omschrijving", flex: 4 }, { header: "Bedrag", flex: 1.5, align: "right" }],
+      rows: [
+        ["Totaal ontvangen van de klant", E(b.received)],
+        ["Arbeid", E(b.laborTotal)],
+        ["Materialen en diensten (verbouwing)", E(b.materialTotal)],
+        ["Architect, landmeting en vergunning (extra kosten)", E(b.permitTotal)],
+        [Prod, E(b.productTotal)],
+        ["Totaal echt uitgegeven", E(b.inclProducts)],
+        [b.difference >= 0 ? "Over: ontvangen min uitgegeven" : "Voorgeschoten: uitgegeven min ontvangen", E(Math.abs(b.difference))],
+      ],
+      emphasizeRow: (r) => r === 5 || r === 6,
+    },
     {
       title: "1. Arbeid per arbeider of ploeg",
       subtitle: "Tegen wat de arbeider echt kreeg (werkelijk betaald tarief), niet het doorberekende tarief.",
@@ -163,12 +180,12 @@ export async function renderProjectCostBreakdownPdf(projectId: string): Promise<
   ];
   const buffer = await renderReportPdf({
     title: `${project.name}: kostenoverzicht intern`,
-    subtitle: "Wat het project ons tot nu toe echt heeft gekost · alleen intern · bedragen ex. btw",
+    subtitle: "Ontvangen tegenover wat het project ons tot nu toe echt heeft gekost · alleen intern · bedragen ex. btw",
     generatedAt: new Date(), typography: "readable",
     kpis: [
-      { label: `Zonder ${prod}`, value: E(b.exclProducts) },
-      { label: `Met ${prod}`, value: E(b.inclProducts) },
-      { label: "Uren", value: H(b.laborHours) },
+      { label: "Totaal ontvangen", value: E(b.received) },
+      { label: "Echt uitgegeven", value: E(b.inclProducts), hint: `waarvan architect en vergunning ${E(b.permitTotal)}` },
+      { label: b.difference >= 0 ? "Over" : "Voorgeschoten", value: E(Math.abs(b.difference)) },
     ],
     tables,
   });
