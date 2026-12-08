@@ -53,8 +53,20 @@ export function TabsRoot({
     const applyLocation = (url: URL) => {
       let gevraagd: string | null = null;
       try { gevraagd = param ? url.searchParams.get(param) : decodeURIComponent(url.hash.replace(/^#/, "")); } catch { /* malformed link: keep the default */ }
+      // Is de hash de naam van een tab van de BUITENSTE tabs (#uren), dan is het
+      // geen anker voor ons. Anders wint een kaart met toevallig hetzelfde id in
+      // een andere sub-tab van ?lijst=kosten, en sprong je na elk filter of elke
+      // opslag terug naar "Uren — arbeid" (Nick 08-12-2026).
+      let buitensteTab = false;
+      if (param && url.hash) {
+        try {
+          const naam = decodeURIComponent(url.hash.slice(1));
+          buitensteTab = [...document.querySelectorAll<HTMLElement>("[data-tab-panel]")]
+            .some((el) => el.getAttribute("data-tab-panel") === naam && el.getAttribute("data-tab-owner") !== prefix);
+        } catch { /* malformed anchor: treat as a normal anchor */ }
+      }
       // Older links can still point to an element inside a newly grouped tab.
-      if (url.hash) {
+      if (url.hash && !buitensteTab) {
         try {
           const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
           const panel = target?.closest(`[data-tab-owner="${CSS.escape(prefix)}"]`);
