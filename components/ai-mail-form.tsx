@@ -11,7 +11,7 @@ import { useT as useUiTranslation } from '@/components/taal-provider';
  */
 import { useState, useTransition } from "react";
 import { useRef } from "react";
-import { Upload } from "tus-js-client";
+import { putSignedUpload } from "@/lib/signed-put-upload";
 
 import { SubmitButton } from "@/components/submit-button";
 import { Input, Textarea } from "@/components/ui";
@@ -48,7 +48,7 @@ export function AiMailForm({
   initialBody?: string;
   initialAttachments?: string[];
   downloadBijlagen?: MailBijlageOptie[];
-  uploadDownloadBijlage?: (filename: string, contentType: string, size: number) => Promise<{ path: string; token: string; endpoint: string; objectPath: string; bucketName: string }>;
+  uploadDownloadBijlage?: (filename: string, contentType: string, size: number) => Promise<{ path: string; signedUrl: string }>;
   saveDraft?: (body: string, subject: string, attachments: string[]) => Promise<void>;
   /** Server action die de mail verstuurt (leest `subject`, `message` en `bijlage[]`). */
   verstuur: (formData: FormData) => Promise<void>;
@@ -121,20 +121,7 @@ export function AiMailForm({
     setUploadBezig(true);
     try {
       const sign = await uploadDownloadBijlage(file.name, "application/pdf", file.size);
-      await new Promise<void>((resolve, reject) => {
-        const upload = new Upload(file, {
-          endpoint: sign.endpoint,
-          headers: { "x-signature": sign.token },
-          metadata: { bucketName: sign.bucketName, objectName: sign.objectPath, contentType: "application/pdf", cacheControl: "3600" },
-          chunkSize: 6 * 1024 * 1024,
-          retryDelays: [0, 3000, 5000, 10000, 20000],
-          removeFingerprintOnSuccess: true,
-          onProgress: (sent, total) => setUploadVoortgang(Math.round((sent / total) * 100)),
-          onError: reject,
-          onSuccess: () => resolve(),
-        });
-        upload.start();
-      });
+      await putSignedUpload(sign.signedUrl, file, (f) => setUploadVoortgang(Math.round(f * 100)));
       const option = { path: sign.path, name: file.name, size: file.size };
       setDownloadLijst((old) => [option, ...old.filter((item) => item.path !== sign.path)]);
       setGekozenLinks((old) => new Set([...old, sign.path]));
