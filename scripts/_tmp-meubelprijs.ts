@@ -5,7 +5,7 @@ import { productVariants } from "@/lib/db/schema";
 const TOEPASSEN = process.argv.includes("--toepassen");
 const BTW = 21, KORTING = 50;
 const inkoop = (a: number) => Math.round(a * (1 - KORTING / 100) * 100) / 100;
-const nettePrijs = (a: number) => { const incl = a * (1 + BTW / 100); const stap = incl < 100 ? 1 : incl < 1000 ? 5 : 10; const n = Math.ceil(incl / stap - 1e-9) * stap; return Math.round((n / (1 + BTW / 100)) * 100) / 100; };
+const nettePrijs = (a: number) => { const incl = a * (1 + BTW / 100); const stap = incl < 100 ? 1 : incl < 1000 ? 5 : 10; const n = Math.floor(incl / stap + 1e-9) * stap; return Math.round((n / (1 + BTW / 100)) * 100) / 100; };
 async function main() {
   const rows = await db.execute(sql`select v.id, v.code, v.list_price_eur lijst, v.price_eur prijs, v.purchase_cost_eur inkoop from product_variants v join products p on p.id=v.product_id join brands b on b.id=p.brand_id
     where b.slug='brauer' and v.source_ref like 'meubel p%' and v.list_price_eur is not null and v.list_price_eur::numeric > 0`) as unknown as { id: string; code: string; lijst: string; prijs: string; inkoop: string | null }[];
