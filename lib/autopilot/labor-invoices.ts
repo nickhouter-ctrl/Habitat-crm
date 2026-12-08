@@ -125,6 +125,34 @@ export function planFromSheet(args: {
   return { findings: uniek, entries, summary };
 }
 
+/** Bestandsnaam van een urenstaat (niet van een factuur). */
+export function isSheetFile(filename: string): boolean {
+  if (/factu|invoice|fra\.|fac_|recibo/i.test(filename)) return false;
+  return /uren|justif|horas|timesheet|staat/i.test(filename);
+}
+
+/**
+ * Terugmailen alleen als we zeker zijn (Nick 05-12: "nu heb je voor de 2e keer
+ * een verkeerde mail verstuurd"): de fout ligt alléén bij de leverancier — staat
+ * er ook iets op onze lijst (onbekende werf, al uren op die dag), dan klopt onze
+ * koppeling misschien niet en kijkt Nick eerst — en over deze staat is nog niet
+ * gemaild.
+ */
+export function magTerugmailen(a: { supplierFaults: number; ourFaults: number; alGemaild: boolean }): boolean {
+  return a.supplierFaults > 0 && a.ourFaults === 0 && !a.alGemaild;
+}
+
+/** Is er de afgelopen 14 dagen al een terugmail over deze staat naar deze afzender gegaan? */
+async function alTeruggestuurd(sheetFilename: string, fromEmail: string): Promise<boolean> {
+  const rows = await db.execute(sql`select 1 from kv_cache k
+    join purchase_invoice_reviews r on r.id::text = k.value->>'reviewId'
+    join email_inbox e on e.id = r.email_id
+    where k.key like 'autopilot:labor:%' and k.value->>'outcome' = 'returned'
+      and k.value->>'sheet' = ${sheetFilename} and lower(e.from_email) = ${fromEmail.toLowerCase()}
+      and k.updated_at > now() - interval '14 days' limit 1`) as unknown as unknown[];
+  return rows.length > 0;
+}
+
 /** Mail aan de leverancier: wat klopt er niet, en graag verbeterd terugsturen. */
 export function returnMail(args: { name: string; invoice: string; amount: number; sheet: string; findings: Finding[] }) {
   const voornaam = args.name.split(/\s+/)[0] || args.name;
@@ -183,6 +211,17 @@ async function loadSheets(fromEmail: string, from: Date, to: Date, exclude: stri
     if (!parsed) continue;
     const worker = workerForSheet(parsed.workerWords, ploeg);
     if (!worker) continue;
+    // Al geboekte week (bv. met de hand na een terugmail, zonder [urenstaat:]-merk)?
+    // Dan is dit een OUDE staat: nooit meer gebruiken om een nieuwe factuur aan te
+    // toetsen (05-12: factuur 30 nov–4 dec werd tegen de staat van 23–27 nov
+    // gelegd en ten onrechte teruggestuurd).
+    const dagen = [...new Set(parsed.rows.map((r) => r.date).filter((d): d is string => !!d))];
+    if (dagen.length) {
+      const bezet = await db.execute(sql`select 1 from time_entries
+        where (worker_id = ${worker.id} or lower(worker_name) = ${worker.name.toLowerCase()})
+          and date in (${sql.join(dagen.map((d) => sql`${d}::date`), sql`, `)}) limit 1`) as unknown as unknown[];
+      if (bezet.length) continue;
+    }
     out.push({ attachmentId: s.id, filename: s.filename, storagePath: s.storagePath, sizeBytes: s.sizeBytes, receivedAt: s.receivedAt ?? new Date(0), parsed, worker });
   }
   return out;
@@ -242,10 +281,16 @@ export async function planLaborInvoices(): Promise<Plan[]> {
   const bySender = new Map<string, Pending[]>();
   for (const p of pending) bySender.set(p.fromEmail.toLowerCase(), [...(bySender.get(p.fromEmail.toLowerCase()) ?? []), p]);
 
-  for (const [sender, reviews] of bySender) {
+  for (let [sender, reviews] of bySender) {
     const times = reviews.map((r) => (r.receivedAt ?? r.createdAt).getTime());
-    const sheets = await loadSheets(sender, new Date(Math.min(...times) - 30 * 86400_000), new Date(Math.max(...times) + 7 * 86400_000), reviews.map((r) => r.mailAttachmentId), ploeg);
-    if (sheets.length === 0) continue;
+    const alleStaten = await loadSheets(sender, new Date(Math.min(...times) - 30 * 86400_000), new Date(Math.max(...times) + 7 * 86400_000), [], ploeg);
+    // Een urenstaat die de mail-lezer als "factuur" in de wachtrij zette is géén
+    // factuur (05-12: "Urenverantwoording 30 nov - 4 dec Luis.xlsx"). Die telt als
+    // staat, en wordt zelf nooit getoetst of teruggestuurd.
+    const staatIds = new Set(alleStaten.filter((s) => isSheetFile(s.filename)).map((s) => s.attachmentId));
+    reviews = reviews.filter((r) => !staatIds.has(r.mailAttachmentId));
+    const sheets = alleStaten.filter((s) => !reviews.some((r) => r.mailAttachmentId === s.attachmentId));
+    if (reviews.length === 0 || sheets.length === 0) continue;
 
     const make = (review: Pending, sheet: Sheet, exact: boolean): Plan => {
       const supplier = review.supplier ?? null;
@@ -282,7 +327,12 @@ export async function planLaborInvoices(): Promise<Plan[]> {
       const zonderLeverancier = genoemd.filter((s) => !s.worker.name.split(/\s+/).map(normaliseerLabel).some((w) => w.length >= 3 && normaliseerLabel(r.supplier ?? "").includes(w)));
       const at = r.receivedAt ?? r.createdAt;
       const keuze = closestSheet(zonderLeverancier.length ? zonderLeverancier : genoemd.length ? genoemd : left.length === 1 ? leftSheets : [], at);
-      if (keuze) plans.push(make(r, keuze, false));
+      if (keuze) {
+        // Eén staat hoort bij één factuur: anders kregen twee facturen allebei
+        // een terugmail over dezelfde staat (05-12).
+        leftSheets.splice(leftSheets.indexOf(keuze), 1);
+        plans.push(make(r, keuze, false));
+      }
     }
   }
 
@@ -317,6 +367,7 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
   const plans = await planLaborInvoices();
   const results: (LaborDecision & { plan?: Plan })[] = [];
   const mailAan = process.env.AUTOPILOT_LABOR_RETURN_MAIL !== "off";
+  const gemaild = new Set<string>();
 
   for (const p of plans) {
     const r = p.review;
@@ -328,7 +379,8 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
     let reasons = p.findings.map((f) => f.text);
 
     const kanGoed = p.sheet && p.exact && p.findings.length === 0 && p.entries.length > 0;
-    const terug = p.sheet && supplierFaults.length > 0 && mailAan && Date.now() - r.createdAt.getTime() >= RETURN_AFTER_MS;
+    const terug = p.sheet && mailAan && Date.now() - r.createdAt.getTime() >= RETURN_AFTER_MS &&
+      magTerugmailen({ supplierFaults: supplierFaults.length, ourFaults: ourFaults.length, alGemaild: gemaild.has(p.sheet.attachmentId) || (await alTeruggestuurd(p.sheet.filename, r.fromEmail)) });
 
     if (!opts.dryRun && kanGoed) {
       try {
@@ -354,6 +406,7 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
         reasons = [`Automatisch goedkeuren mislukt: ${err instanceof Error ? err.message : String(err)}`];
       }
     } else if (!opts.dryRun && terug) {
+      gemaild.add(p.sheet!.attachmentId);
       const m = returnMail({ name: r.supplier ?? p.sheet!.worker.name, invoice: invoiceLabel(r), amount: amount ?? 0, sheet: p.sheet!.filename, findings: p.findings });
       const res = await rejectInvoiceReview({
         reviewId: r.id,
@@ -368,7 +421,7 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
     }
 
     const d: LaborDecision = { reviewId: r.id, supplier: r.supplier ?? "?", reference: r.reference, amount, outcome, reasons, summary: p.summary, sheet: p.sheet?.filename ?? null, holded: holdedNote, at: new Date().toISOString() };
-    if (opts.dryRun) { results.push({ ...d, outcome: kanGoed ? "approved" : terug || (p.sheet && supplierFaults.length) ? "returned" : "manual", plan: p }); continue; }
+    if (opts.dryRun) { results.push({ ...d, outcome: kanGoed ? "approved" : terug ? "returned" : "manual", plan: p }); continue; }
     // Alleen opslaan als er iets veranderd is, zodat de briefing geen ruis krijgt.
     const prev = await db.execute(sql`select value from kv_cache where key = ${key(r.id)}`) as unknown as { value: LaborDecision }[];
     const old = prev[0]?.value;

@@ -158,3 +158,28 @@ export function withMandatoryBcc(existing: string | undefined, to: string, inter
   }
   return out.length ? out.join(", ") : undefined;
 }
+
+/**
+ * hi@ staat ZICHTBAAR in de CC van alle gewone uitgaande mail (Nick 01-12-2026:
+ * "dat hi@ altijd in de CC wordt gezet bij alle uitgaande mails"). Zo komt ook
+ * een "allen beantwoorden" van de klant in het gedeelde postvak en dus in het CRM.
+ *
+ * Uitgezonderd, zoals bij de oude BCC:
+ *  - `noCompanyBcc`: persoonlijke mail met een inloglink — die hoort niet in het
+ *    gedeelde postvak, waar een collega ermee als die persoon kan inloggen;
+ *  - `interneMelding`: systeemmeldingen gaan uitsluitend naar kantoor.
+ * Massacampagnes (lib/leads/send-runner.ts) lopen via sendBulkMail en vallen hier buiten.
+ */
+export function metBedrijfsCc(
+  mail: { to: string; cc?: string; bcc?: string },
+  opties: { noCompanyBcc?: boolean; interneMelding?: boolean },
+): { cc?: string; bcc?: string } {
+  if (opties.noCompanyBcc || opties.interneMelding) return { cc: mail.cc, bcc: mail.bcc };
+  const laag = COMPANY_INBOX.toLowerCase();
+  const isHi = (a: string) => (a.match(/<([^<>]+)>/)?.[1] ?? a).trim().toLowerCase() === laag;
+  const lijst = (v?: string) => (v ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+  const bcc = lijst(mail.bcc).filter((a) => !isHi(a));
+  const cc = lijst(mail.cc);
+  if (!adressenUit(mail.to).has(laag) && !cc.some(isHi)) cc.push(COMPANY_INBOX);
+  return { cc: cc.join(", ") || undefined, bcc: bcc.join(", ") || undefined };
+}

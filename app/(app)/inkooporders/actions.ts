@@ -544,6 +544,18 @@ export async function setPurchaseOrderStatus(id: string, status: (typeof PO_STAT
   revalidatePath("/");
 }
 
+/** Betaalwijze van een inkoopfactuur: contant of per factuur. */
+export async function setPurchaseOrderPaymentMethod(id: string, method: "cash" | "invoice") {
+  await requireUser();
+  const [po] = await db
+    .update(purchaseOrders)
+    .set({ paymentMethod: method, updatedAt: new Date() })
+    .where(eq(purchaseOrders.id, id))
+    .returning({ projectId: purchaseOrders.projectId });
+  revalidatePath(`/inkooporders/${id}`);
+  if (po?.projectId) revalidatePath(`/projects/${po.projectId}`);
+}
+
 /** Keur een proforma goed: van concept ('draft') naar bevestigde inkooporder ('ordered'). */
 export async function approveProforma(id: string) {
   const user = await requireUser();

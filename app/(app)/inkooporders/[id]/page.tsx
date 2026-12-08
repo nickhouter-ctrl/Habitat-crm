@@ -48,6 +48,7 @@ import {
   deletePurchaseOrder,
   linkPurchaseOrderAsHours,
   regeneratePurchaseOrderPdfs,
+  setPurchaseOrderPaymentMethod,
   setPurchaseOrderProject,
   setPurchaseOrderStatus,
   verdeelPurchaseOrder,
@@ -472,6 +473,22 @@ export default async function PurchaseOrderPage({
               <Row label={uiT("Besteld")} value={fmtDate(po.orderDate, uiDateLocale)} />
               <Row label={uiT("Verwacht binnen")} value={fmtDate(po.expectedDate, uiDateLocale)} />
               <Row label={uiT("Valuta")} value={po.currency} />
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">{uiT("Betaald")}</span>
+                <span className="flex gap-1">
+                  {(["cash", "invoice"] as const).map((m) => (
+                    <form key={m} action={setPurchaseOrderPaymentMethod.bind(null, id, m)}>
+                      <button
+                        type="submit"
+                        aria-pressed={po.paymentMethod === m}
+                        className={`rounded-md border px-2 py-0.5 text-xs ${po.paymentMethod === m ? "border-accent bg-accent/10 font-medium text-accent" : "text-muted hover:bg-surface"}`}
+                      >
+                        {m === "cash" ? uiT("Contant") : uiT("Per factuur")}
+                      </button>
+                    </form>
+                  ))}
+                </span>
+              </div>
               <Row label={uiT("Voorraad bijgewerkt")} value={po.stockAppliedAt ? fmtDate(po.stockAppliedAt, uiDateLocale) : "Nee"} />
               {po.notes && <p className="whitespace-pre-line border-t pt-2 text-muted">{po.notes}</p>}
             </CardContent>

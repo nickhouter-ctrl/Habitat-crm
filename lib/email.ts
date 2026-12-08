@@ -19,7 +19,7 @@ export interface EmailAttachment {
   contentDisposition?: "inline" | "attachment";
 }
 
-import { copyPolicyCc, systemMailAddresses, withMandatoryBcc, type MailCopyPolicy, type SystemMailScope } from "@/lib/mail-bcc";
+import { copyPolicyCc, metBedrijfsCc, systemMailAddresses, withMandatoryBcc, type MailCopyPolicy, type SystemMailScope } from "@/lib/mail-bcc";
 
 export async function sendEmail(input: {
   to: string;
@@ -103,8 +103,12 @@ export async function sendEmail(input: {
   // lib/gmail.ts overslaan. Op het Gmail-pad dedupliceert sendMail dit nog eens.
   const rawBcc = input.copyPolicy ? undefined : input.noCompanyBcc ? bccBase : withMandatoryBcc(bccBase, to, input.interneMelding);
   const rawCc = input.copyPolicy ? copyPolicyCc(input.copyPolicy, to, input.afzenderEmail) : undefined;
-  const bcc = input.interneMelding ? systemMailAddresses(rawBcc, scope) : rawBcc;
-  const cc = input.interneMelding ? systemMailAddresses(rawCc, scope) : rawCc;
+  // hi@ zichtbaar in de CC (Resend-pad); het Gmail-pad doet hetzelfde in sendMail.
+  const { cc, bcc } = metBedrijfsCc({
+    to,
+    cc: input.interneMelding ? systemMailAddresses(rawCc, scope) : rawCc,
+    bcc: input.interneMelding ? systemMailAddresses(rawBcc, scope) : rawBcc,
+  }, input);
 
   // Voorkeur: Gmail (verstuurt vanaf GMAIL_USER, bv. hi@habitat-one.com). Valt
   // terug op Resend; en als niets is ingesteld een stub, zodat de accept-link

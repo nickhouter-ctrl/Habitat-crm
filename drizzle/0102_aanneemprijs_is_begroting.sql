@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "contract_is_budget" boolean DEFAULT false NOT NULL;

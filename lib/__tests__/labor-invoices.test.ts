@@ -5,8 +5,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/storage", () => ({}));
 vi.mock("@/lib/purchase-invoice-intake", () => ({}));
+vi.mock("@/lib/autopilot/labor-holded", () => ({}));
 
-import { closestSheet, planFromSheet, returnMail, workerForSheet } from "@/lib/autopilot/labor-invoices";
+import { closestSheet, isSheetFile, magTerugmailen, planFromSheet, returnMail, workerForSheet } from "@/lib/autopilot/labor-invoices";
 import { dagVerdeling, parseWideTimesheet } from "@/lib/timesheet-wide";
 
 /** Zoals Excel het opslaat: middernacht Madrid = 23:00 UTC de dag ervoor. */
@@ -150,5 +151,18 @@ describe("koppelen", () => {
     expect(m.text).toContain("- Totaal klopt niet");
     expect(m.text).not.toContain("Werfkolom");
     expect(m.subject).toContain("260089");
+  });
+  it("urenstaat in de wachtrij is geen factuur (05-12)", () => {
+    expect(isSheetFile("Urenverantwoording  30 nov.  -  4 dec. 2026 Luis (1) (1).xlsx")).toBe(true);
+    expect(isSheetFile("JUSTIF. N°17.xlsx")).toBe(true);
+    expect(isSheetFile("factuur 2260094Luis.xlsx")).toBe(false);
+    expect(isSheetFile("FRA. 0035 HABITAT & ONE SL.pdf")).toBe(false);
+  });
+  it("terugmailen alleen als het zeker aan de leverancier ligt, en één keer (05-12)", () => {
+    expect(magTerugmailen({ supplierFaults: 1, ourFaults: 0, alGemaild: false })).toBe(true);
+    // 05-12: bedrag "klopte niet" én al uren op die dagen → verkeerde (oude) staat gepakt
+    expect(magTerugmailen({ supplierFaults: 1, ourFaults: 1, alGemaild: false })).toBe(false);
+    expect(magTerugmailen({ supplierFaults: 1, ourFaults: 0, alGemaild: true })).toBe(false);
+    expect(magTerugmailen({ supplierFaults: 0, ourFaults: 0, alGemaild: false })).toBe(false);
   });
 });

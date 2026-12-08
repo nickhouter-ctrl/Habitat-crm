@@ -68,14 +68,14 @@ describe("sendEmail via Resend", () => {
   it("stuurt beurskopieën uitsluitend in CC naar Nick en Frederique", async () => {
     process.env.EMAIL_BCC = "hans@habitat-one.com, hi@habitat-one.com";
     await sendEmail({ to: "klant@example.com", subject: "Beurs", html: "<p>hoi</p>", bcc: "extra@example.com", copyPolicy: "nick-frederique" });
-    expect(payloads[0].cc).toEqual(["nick@habitat-one.com", "frederique@habitat-one.com"]);
+    expect(payloads[0].cc).toEqual(["nick@habitat-one.com", "frederique@habitat-one.com", "hi@habitat-one.com"]);
     expect(payloads[0]).not.toHaveProperty("bcc");
     expect(payloads[0].to).toBe("klant@example.com");
   });
 
   it("zet een directe ontvanger niet nogmaals in CC", async () => {
     await sendEmail({ to: "Nick <NICK@habitat-one.com>", subject: "Kopie", html: "<p>hoi</p>", copyPolicy: "nick-frederique" });
-    expect(payloads[0].cc).toEqual(["frederique@habitat-one.com"]);
+    expect(payloads[0].cc).toEqual(["frederique@habitat-one.com", "hi@habitat-one.com"]);
     expect(payloads[0]).not.toHaveProperty("bcc");
   });
   it("laat hi en andere adressen uit systeemmeldingen op het Resend-pad", async () => {

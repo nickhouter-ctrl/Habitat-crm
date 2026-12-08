@@ -304,7 +304,7 @@ export async function verzamelWeekcontrole(): Promise<Weekcontrole> {
       ,coalesce((select jsonb_agg(jsonb_build_object('name',d.product_name,'productId',d.product_id,'description',d.sku,'category','eigen_producten',
         'units',d.qty,'price',coalesce(d.total_price_eur/nullif(d.qty,0),0),'costEur',d.total_cost_eur/nullif(d.qty,0)))
         from project_deliveries d where d.project_id=p.id and d.reversed_at is null),'[]'::jsonb) deliveries
-      ,coalesce((select sum(e.cost_eur) from project_extras e where e.project_id=p.id),0)::float8 "extraCost"
+      ,coalesce((select sum(e.cost_eur) from project_extras e where e.project_id=p.id and not e.included_in_work),0)::float8 "extraCost"
     from projects p
     where p.status = 'active' and p.name not in ('test')
     order by p.contract_price_eur desc nulls last, p.name`);
