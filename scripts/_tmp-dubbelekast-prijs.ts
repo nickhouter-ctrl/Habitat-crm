@@ -6,7 +6,7 @@ import { productVariants } from "@/lib/db/schema";
 const S = "/private/tmp/claude-501/-Users-nickhouter-projects-Habitat-crm/0ea6e90a-f828-4936-a722-86b04f8d4dca/scratchpad";
 const lijst = JSON.parse(readFileSync(`${S}/brauer-prijslijst.json`, "utf8")) as Record<string, { prijs?: number | string | null; status?: string | null }>;
 const BTW = 21, KORTING = 50;
-const netto = (a: number) => { const incl = a * (1 + BTW / 100); const stap = incl < 100 ? 1 : incl < 1000 ? 5 : 10; return Math.round((Math.ceil(incl / stap - 1e-9) * stap / (1 + BTW / 100)) * 100) / 100; };
+const netto = (a: number) => { const incl = a * (1 + BTW / 100); const stap = incl < 100 ? 1 : incl < 1000 ? 5 : 10; return Math.round((Math.floor(incl / stap + 1e-9) * stap / (1 + BTW / 100)) * 100) / 100; };
 async function main() {
   const vs = await db.select().from(productVariants).where(like(productVariants.code, "2%OK-%"));
   let n = 0, zonder = 0;
