@@ -117,6 +117,7 @@ export default async function AutopilotPage() {
       </Card>
 
       <h2 className="mb-2 text-lg font-semibold">{uiT("Urenfacturen")}</h2>
+      <p className="mb-3 text-sm text-muted">{uiT("Automatische afkeurmail staat uit. Afwijkingen blijven intern: jij controleert de factuur en beslist of je de leverancier wilt benaderen.")}</p>
       <Card className="mb-8 divide-y">
         {labor.length === 0 && <p className="p-4 text-sm text-muted">{uiT("Nog geen urenfacturen met urenstaat verwerkt.")}</p>}
         {labor.map((l) => (
@@ -129,6 +130,14 @@ export default async function AutopilotPage() {
             {l.summary && <span className="text-muted">· {l.summary}</span>}
             {l.holded && <span className={`w-full ${l.holded.startsWith("Niet") ? "text-danger" : "text-muted"}`}>Holded: {l.holded}</span>}
             {l.outcome !== "approved" && l.reasons.length > 0 && <span className="w-full text-danger">{l.reasons.join(" · ")}</span>}
+            {l.outcome === "manual" && l.draft && (
+              <details className="w-full">
+                <summary className="cursor-pointer text-accent">{uiT("Conceptbericht — zelf controleren en kopiëren")}</summary>
+                <p className="my-2 text-xs text-muted">{uiT("Dit concept wordt niet automatisch verstuurd. Bewerk en kopieer het alleen als je de leverancier wilt benaderen; wijzigingen in deze velden worden niet opgeslagen.")}</p>
+                <Input defaultValue={l.draft.subject} aria-label={uiT("Onderwerp")} className="mb-2" />
+                <Textarea defaultValue={l.draft.body} rows={10} aria-label={uiT("Bericht")} />
+              </details>
+            )}
           </div>
         ))}
         <div className="p-3 text-sm"><Link className="text-accent hover:underline" href="/inkooporders/te-verwerken">{uiT("Naar facturen keuren")}</Link></div>

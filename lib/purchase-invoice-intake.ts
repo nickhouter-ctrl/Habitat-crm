@@ -1034,6 +1034,11 @@ export async function rejectInvoiceReview(args: {
   /** Namens wie de mail uitgaat — komt in de From-naam, het adres blijft purchase@. */
   sender?: { name?: string | null };
 }): Promise<{ ok: boolean; mailSent?: boolean; mailReason?: string }> {
+  // An automated finding is not permission to reject or contact a supplier.
+  // Guard before claiming the review: it must stay pending for a human.
+  if (args.via === "agent") {
+    return { ok: false, mailSent: false, mailReason: "manual-approval-required" };
+  }
   const claimed = await db
     .update(purchaseInvoiceReviews)
     .set({
