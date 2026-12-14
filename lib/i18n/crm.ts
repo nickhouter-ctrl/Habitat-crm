@@ -3895,7 +3895,18 @@ const rows: [string,string,string][] = [
   ["Nog geen aanvragen beoordeeld.", "Aún no se ha revisado ninguna solicitud.", "No requests reviewed yet."],
   ["Naar jou", "Para ti", "To you"],
   ["Naar klantaccounts", "Ir a cuentas de clientes", "Go to customer accounts"],
-  ["Zelf afgehandeld", "Gestionado manualmente", "Handled manually"]
+  ["Zelf afgehandeld", "Gestionado manualmente", "Handled manually"],
+  ["Herinnering aan de klant", "Recordatorio al cliente", "Reminder to the client"],
+  ["laatst", "último", "last"],
+  ["Nog geen herinnering verstuurd.", "Aún no se ha enviado ningún recordatorio.", "No reminder sent yet."],
+  ["Herinnering sturen", "Enviar recordatorio", "Send reminder"],
+  ["✓ Herinnering verstuurd.", "✓ Recordatorio enviado.", "✓ Reminder sent."],
+  ["De klant krijgt in zijn eigen taal de vraag of de offerte goed is aangekomen en of er nog vragen zijn, met de knop om de offerte te bekijken en te accepteren.", "El cliente recibe en su idioma la pregunta de si el presupuesto le ha llegado bien y si tiene dudas, con el botón para ver y aceptar el presupuesto.", "The client is asked, in their own language, whether the quote arrived safely and if they have any questions, with the button to view and accept the quote."],
+  ["Geldig tot", "Válido hasta", "Valid until"],
+  ["De offerte is verlopen — met deze datum verleng je 'm (ook de klant-link).", "El presupuesto ha caducado: con esta fecha lo prorrogas (también el enlace del cliente).", "The quote has expired — this date extends it (including the client link)."],
+  ["Eigen regel (optioneel)", "Línea propia (opcional)", "Personal line (optional)"],
+  ["Bijv. de prijs houden we tot eind van de maand vast; transport regelen we graag.", "P. ej., mantenemos el precio hasta final de mes; con gusto organizamos el transporte.", "E.g. we keep the price until the end of the month; happy to arrange transport."],
+  ["Verstuur herinnering", "Enviar recordatorio", "Send reminder"],
 ];
 export const crmEs = Object.fromEntries(rows.map(([key,es])=>[key,es]));
 export const crmEn = Object.fromEntries(rows.map(([key,,en])=>[key,en]));

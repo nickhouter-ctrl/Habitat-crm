@@ -27,6 +27,7 @@ import {
   accountReminderEmail,
   offerteEmail,
   paymentReminderEmail,
+  quoteReminderEmail,
   reviewRequestEmail,
   sendEmail,
   type ReminderLevel,
@@ -706,6 +707,126 @@ export async function sendAccountReminder(
   revalidatePath(`/contacts/${contactId}`);
   revalidatePath("/invoices");
   return { ok: true };
+}
+
+/** Onderwerp waarmee een offerte-herinnering in de tijdlijn komt; ook de teller leest hierop. */
+const OFFERTE_HERINNERING = "Offerte-herinnering";
+
+const KLANT_DATUM: Record<string, string> = { nl: "nl-NL", en: "en-GB", es: "es-ES", de: "de-DE" };
+
+/**
+ * Herinnering bij een verstuurde offerte waar de klant (nog) niet op reageerde:
+ * "goed ontvangen? nog vragen?" met de link naar de offerte. Optioneel verlengt
+ * de medewerker de geldigheid (geldig-tot + klant-link) en voegt een eigen regel
+ * toe. Altijd een expliciete actie — er gaat hier niets automatisch.
+ */
+export async function sendQuoteReminderNow(
+  id: string,
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string; count?: number }> {
+  const actor = await requireUser();
+  const doc = await db.query.documents.findFirst({
+    where: and(eq(documents.id, id), eq(documents.kind, "estimate")),
+    columns: {
+      id: true,
+      docNumber: true,
+      title: true,
+      status: true,
+      sentAt: true,
+      dueDate: true,
+      acceptedAt: true,
+      rejectedAt: true,
+      acceptToken: true,
+      acceptTokenExpiresAt: true,
+      contactId: true,
+    },
+    with: { contact: { columns: { name: true, email: true, preferredLanguage: true } } },
+  });
+  if (!doc) return { ok: false, error: "Offerte niet gevonden." };
+  if (!doc.sentAt || !doc.acceptToken) return { ok: false, error: "Deze offerte is nog niet verstuurd — verstuur 'm eerst." };
+  if (doc.acceptedAt) return { ok: false, error: "De klant heeft deze offerte al geaccepteerd." };
+  if (doc.rejectedAt) return { ok: false, error: "De klant heeft deze offerte afgewezen." };
+  const to = String(formData.get("to") ?? "").trim() || doc.contact?.email || "";
+  if (!to) return { ok: false, error: "Geen e-mailadres bij de klant bekend." };
+  if (!z.string().email().safeParse(to).success) return { ok: false, error: "Ongeldig e-mailadres." };
+
+  // Geldig tot: leeg = laten zoals het is; een datum in de toekomst verlengt.
+  const geldigTot = String(formData.get("validUntil") ?? "").trim();
+  if (geldigTot && !/^\d{4}-\d{2}-\d{2}$/.test(geldigTot)) return { ok: false, error: "Ongeldige datum bij 'geldig tot'." };
+  const vandaag = new Date().toISOString().slice(0, 10);
+  if (geldigTot && geldigTot < vandaag) return { ok: false, error: "'Geldig tot' ligt in het verleden." };
+  const nieuweDue = geldigTot || doc.dueDate || null;
+  const note = String(formData.get("note") ?? "").trim().slice(0, 2000);
+
+  const eerdere = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(activities)
+    .where(and(eq(activities.documentId, id), sql`${activities.subject} like ${OFFERTE_HERINNERING + "%"}`));
+  const count = (eerdere[0]?.n ?? 0) + 1;
+
+  const lang = doc.contact?.preferredLanguage ?? null;
+  const loc = KLANT_DATUM[lang ?? ""] ?? "en-GB";
+  const mail = quoteReminderEmail({
+    lang,
+    contactName: doc.contact?.name,
+    docNumber: doc.docNumber ?? "",
+    title: doc.title,
+    url: `${await baseUrl()}/offerte/${doc.acceptToken}`,
+    sentOn: formatDate(doc.sentAt, loc),
+    validUntil: nieuweDue && nieuweDue >= vandaag ? formatDate(nieuweDue, loc) : null,
+    note,
+    count,
+  });
+  const res = await sendEmail({ to, ...mail });
+  if (!res.sent) return { ok: false, error: "Versturen mislukt — probeer het later opnieuw." };
+  await recordSentEmail({
+    kind: "reminder",
+    toEmail: to,
+    subject: mail.subject,
+    html: mail.html,
+    text: mail.text,
+    contactId: doc.contactId,
+    documentId: doc.id,
+  });
+
+  // Verlengen: geldig-tot naar de nieuwe datum, en de klant-link minstens tot
+  // een week daarna, zodat de link niet eerder dood is dan de offerte.
+  if (geldigTot && geldigTot !== doc.dueDate) {
+    const linkTot = new Date(`${geldigTot}T23:59:59Z`).getTime() + 7 * 86_400_000;
+    await db
+      .update(documents)
+      .set({
+        dueDate: geldigTot,
+        acceptTokenExpiresAt: new Date(Math.max(linkTot, doc.acceptTokenExpiresAt?.getTime() ?? 0)),
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, id));
+  } else if (doc.acceptTokenExpiresAt && doc.acceptTokenExpiresAt.getTime() < Date.now() + 14 * 86_400_000) {
+    // De link mag niet verlopen vlak nadat we de klant ernaar verwijzen.
+    await db
+      .update(documents)
+      .set({ acceptTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000), updatedAt: new Date() })
+      .where(eq(documents.id, id));
+  }
+
+  await db.insert(activities).values({
+    type: "email",
+    subject: `${OFFERTE_HERINNERING} ${count === 1 ? "" : `(${count}e) `}verstuurd — ${doc.docNumber ?? ""}`,
+    authorId: actor.id,
+    body: [
+      `Verstuurd naar ${to}.`,
+      geldigTot && geldigTot !== doc.dueDate ? `Geldigheid verlengd tot ${formatDate(geldigTot)}.` : "",
+      note ? `Eigen regel: ${note}` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    documentId: doc.id,
+    contactId: doc.contactId,
+  });
+  revalidatePath(`/documents/${id}`);
+  revalidatePath("/estimates");
+  if (doc.contactId) revalidatePath(`/contacts/${doc.contactId}`);
+  return { ok: true, count };
 }
 
 /** Stuur NU handmatig een review-verzoek (Google-review) naar een klant. */
