@@ -37,6 +37,7 @@ import { renderDocumentPdf } from "@/lib/document-pdf";
 import { enrichDocItemsForPdf } from "@/lib/document-pdf-data";
 import { uploadDocumentFile, deleteDocumentFile, fetchDocumentFileBytes, signDocumentUpload } from "@/lib/storage";
 import { pushDocumentToHolded, updateDocumentInHolded } from "@/lib/holded/sync";
+import { holdedAutoPushEnabled } from "@/lib/holded/auto-push";
 import { holded } from "@/lib/holded/client";
 import { formatDate, formatEUR } from "@/lib/utils";
 
@@ -840,7 +841,8 @@ export async function setDocumentStatus(id: string, formData: FormData) {
   // NOOIT dubbel: lees eerst de betaalstand in Holded en registreer enkel het
   // nog openstaande bedrag; sla over als Holded 'm al (volledig) betaald heeft
   // (bv. automatisch afgeboekt via bankkoppeling).
-  if (status === "paid" && doc.kind === "invoice" && doc.holdedId) {
+  // Staat standaard uit (zie lib/holded/auto-push.ts): afboeken doen we in Holded zelf.
+  if (status === "paid" && doc.kind === "invoice" && doc.holdedId && holdedAutoPushEnabled()) {
     try {
       const h = await holded.documents.get("invoice", doc.holdedId);
       const alreadyPaid = Number(h.paymentsTotal ?? 0);

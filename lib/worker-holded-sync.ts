@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { workerWeekSheets as sheets,workerLumpInvoices as lumps,purchaseOrders,projects } from "@/lib/db/schema";
 import { holded, holdedListAll } from "@/lib/holded/client";
 import { createPurchase } from "@/lib/holded/purchase-v2";
+import { holdedAutoPushEnabled } from "@/lib/holded/auto-push";
 import type { HoldedDocument, HoldedTax } from "@/lib/holded/types";
 import { suggestBooking, type HistoryLine } from "@/lib/holded/purchase-learning";
 import type { WeekDay, WorkerInvoice } from "@/lib/worker-week";
@@ -129,7 +130,7 @@ export async function syncLumpInvoice(id:string) {
 }
 
 export async function syncPendingWorkerInvoices() {
-  if(process.env.CRM_EXTERNAL_EFFECTS==="disabled")return {processed:0};
+  if(process.env.CRM_EXTERNAL_EFFECTS==="disabled"||!holdedAutoPushEnabled())return {processed:0};
   const retry=new Date(Date.now()-5*60_000);
   const open=["pending","error","processing","posting","unknown"];
   const rows=await db.select({id:sheets.id}).from(sheets).where(and(eq(sheets.invoiceStatus,"approved"),inArray(sheets.holdedSyncStatus,open),or(isNull(sheets.holdedSyncAttemptAt),lt(sheets.holdedSyncAttemptAt,retry)))).limit(5);
