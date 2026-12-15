@@ -22,6 +22,7 @@ import { db } from "@/lib/db";
 import { purchaseOrders } from "@/lib/db/schema";
 import { renderExcelToPdf } from "@/lib/excel-to-pdf";
 import { loadPurchasePush, pushPurchaseToHolded, type PushContext } from "@/lib/holded/purchase-push";
+import { holdedAutoPushEnabled } from "@/lib/holded/auto-push";
 import { downloadMailAttachmentBuffer, downloadPurchaseOrderBuffer, uploadPurchaseOrderBytes } from "@/lib/storage";
 
 /** Minimaal zo vaak eerder zo geboekt bij deze leverancier, anders niet vanzelf. */
@@ -87,7 +88,8 @@ export async function autoPushLaborInvoice(args: {
   /** Per CRM-project de werkzaamheden van de urenstaat. */
   notesPerProject: Map<string, string[]>;
 }): Promise<AutoPushResult> {
-  if (process.env.AUTOPILOT_HOLDED_PUSH === "off") return { ok: false, message: "Holded-push staat uit (AUTOPILOT_HOLDED_PUSH=off)" };
+  if (process.env.AUTOPILOT_HOLDED_PUSH === "off" || !holdedAutoPushEnabled())
+    return { ok: false, message: "Automatisch naar Holded staat uit; push handmatig via de inkooporder." };
   const ctx = await loadPurchasePush(args.poId);
   const docNumber = cleanDocNumber(ctx.ai?.invoiceNumber, ctx.docNumber, ctx.po.reference);
   const problems = autoPushProblems(ctx, docNumber);
