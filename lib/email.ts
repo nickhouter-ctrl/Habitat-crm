@@ -855,6 +855,102 @@ export function reviewRequestEmail(args: {
   return { subject: r.subject, html, text };
 }
 
+/**
+ * Herinnering bij een offerte waar de klant (nog) niet op reageerde: vriendelijk
+ * vragen of hij goed is aangekomen en of er vragen zijn. De eerste keer een
+ * check ("goed ontvangen?"), daarna een korte opvolging.
+ */
+const QUOTE_REMIND: Record<Lang, {
+  subject: (nr: string) => string;
+  first: (nr: string, sent: string) => string;
+  again: (nr: string, sent: string) => string;
+  ask: string;
+  valid: (d: string) => string;
+  cta: string;
+  review: string;
+}> = {
+  nl: {
+    subject: (nr) => `Uw offerte ${nr} — goed ontvangen?`,
+    first: (nr, sent) => `Op ${sent} stuurden wij u offerte ${nr}. Graag horen we of u deze goed heeft ontvangen.`,
+    again: (nr, sent) => `Graag kom ik nog even terug op offerte ${nr}, die wij u op ${sent} stuurden.`,
+    ask: "Heeft u nog vragen, of wilt u iets aangepast zien? Laat het ons gerust weten — dan passen we de offerte aan of bespreken we het even telefonisch.",
+    valid: (d) => `De offerte is geldig tot ${d}.`,
+    cta: "Offerte bekijken en accepteren",
+    review: "Bekijk de offerte",
+  },
+  en: {
+    subject: (nr) => `Your quote ${nr} — received well?`,
+    first: (nr, sent) => `On ${sent} we sent you quote ${nr}. We would like to check that it reached you safely.`,
+    again: (nr, sent) => `I would like to follow up on quote ${nr}, which we sent you on ${sent}.`,
+    ask: "Do you have any questions, or would you like anything changed? Just let us know — we are happy to adjust the quote or talk it through by phone.",
+    valid: (d) => `The quote is valid until ${d}.`,
+    cta: "View and accept the quote",
+    review: "View the quote",
+  },
+  es: {
+    subject: (nr) => `Su presupuesto ${nr} — ¿lo ha recibido bien?`,
+    first: (nr, sent) => `El ${sent} le enviamos el presupuesto ${nr}. Queríamos confirmar que lo ha recibido correctamente.`,
+    again: (nr, sent) => `Le escribo de nuevo sobre el presupuesto ${nr}, que le enviamos el ${sent}.`,
+    ask: "¿Tiene alguna pregunta o desea que cambiemos algo? Díganoslo sin problema: ajustamos el presupuesto o lo comentamos por teléfono.",
+    valid: (d) => `El presupuesto es válido hasta el ${d}.`,
+    cta: "Ver y aceptar el presupuesto",
+    review: "Ver el presupuesto",
+  },
+  de: {
+    subject: (nr) => `Ihr Angebot ${nr} — gut angekommen?`,
+    first: (nr, sent) => `Am ${sent} haben wir Ihnen das Angebot ${nr} geschickt. Wir möchten kurz nachfragen, ob es gut angekommen ist.`,
+    again: (nr, sent) => `Ich komme gern noch einmal auf das Angebot ${nr} zurück, das wir Ihnen am ${sent} geschickt haben.`,
+    ask: "Haben Sie Fragen oder möchten Sie etwas geändert haben? Sagen Sie uns einfach Bescheid — wir passen das Angebot gern an oder besprechen es telefonisch.",
+    valid: (d) => `Das Angebot ist gültig bis ${d}.`,
+    cta: "Angebot ansehen und annehmen",
+    review: "Angebot ansehen",
+  },
+};
+
+export function quoteReminderEmail(args: {
+  lang?: string | null;
+  contactName?: string | null;
+  docNumber: string;
+  title?: string | null;
+  url: string;
+  /** Datum waarop de offerte (laatst) verstuurd is, al opgemaakt. */
+  sentOn: string;
+  /** Geldig tot, al opgemaakt; leeg = niet noemen. */
+  validUntil?: string | null;
+  /** Persoonlijke regel van de medewerker, komt na de standaardtekst. */
+  note?: string | null;
+  /** 1 = eerste herinnering ("goed ontvangen?"), 2+ = opvolging. */
+  count?: number;
+}): { subject: string; html: string; text: string } {
+  const lang = pickLang(args.lang);
+  const q = QUOTE_REMIND[lang];
+  const t = T[lang];
+  const nr = args.docNumber || "—";
+  const greeting = args.contactName ? `${t.hi} ${escapeHtml(args.contactName)},` : `${t.hi},`;
+  const intro = (args.count ?? 1) > 1 ? q.again(nr, args.sentOn) : q.first(nr, args.sentOn);
+  const note = args.note?.trim() ?? "";
+  const valid = args.validUntil ? q.valid(args.validUntil) : "";
+  const p = (s: string) => `<p>${escapeHtml(s).replace(/\n/g, "<br/>")}</p>`;
+  const html = brandedEmail(`
+      <p style="margin:0">${greeting}</p>
+      ${p(intro)}
+      ${args.title ? `<p style="margin:0 0 12px;font-size:14px;color:#777">${escapeHtml(nr)} · ${escapeHtml(args.title)}</p>` : ""}
+      ${p(q.ask)}
+      ${note ? p(note) : ""}
+      ${valid ? p(valid) : ""}
+      <p style="text-align:center;margin:26px 0">
+        <a href="${args.url}#akkoord" style="display:inline-block;background:${COMPANY.terracotta};color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600">${escapeHtml(q.cta)}</a>
+      </p>
+      <p style="text-align:center;margin:-12px 0 20px;font-size:13px"><a href="${args.url}" style="color:${COMPANY.brown}">${escapeHtml(q.review)}</a></p>
+      <hr style="border:none;border-top:1px solid ${COMPANY.sand};margin:24px 0 16px" />
+      <p style="margin:0 0 4px">${t.regards}</p>
+      <div style="font-size:13px;color:#888;line-height:1.7">${signatureHtml()}</div>`);
+  const text = [greeting, intro, args.title ? `${nr} · ${args.title}` : "", q.ask, note, valid, `${q.cta}: ${args.url}`, `${t.regards}\n${COMPANY.legalName}`]
+    .filter(Boolean)
+    .join("\n\n");
+  return { subject: q.subject(nr), html, text };
+}
+
 /** Herinnering aan de klant: levering/ophaling/montage is (morgen) gepland. */
 const REMIND: Record<Lang, Record<"leveren" | "ophalen" | "plaatsen", { subject: string; intro: string }>> = {
   nl: {
