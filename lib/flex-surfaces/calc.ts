@@ -8,8 +8,9 @@ import type { FlexKosten, FlexPrijsRegel } from "./types";
 
 export type Levering = "fob" | "port";
 
-/** Doelmarges uit het Negotiation-tabblad: FOB 33%, tot de haven 40%. */
-export const DOELMARGE: Record<Levering, number> = { fob: 0.33, port: 0.4 };
+/** Doelmarges: FOB 33%, tot de haven 39% (Nick 16-12: "39% is meer dan genoeg";
+ * de echte marge ligt hoger omdat de 40% voor vracht/invoer een buffer is). */
+export const DOELMARGE: Record<Levering, number> = { fob: 0.33, port: 0.39 };
 /** Fabrieksminimum per kleur. */
 export const MIN_M2_PER_KLEUR = 200;
 
