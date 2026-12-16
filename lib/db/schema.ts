@@ -1065,6 +1065,20 @@ export type DocumentLineItem = {
    * die met deze (negatieve) regel wordt weggestreept. Zo weten we welke
    * aanbetaling verrekend is. */
   advanceRef?: string;
+  /** Flex-Surfaces-calculator: deze regel is een paneel direct uit China tegen de
+   * vaste prijslijst (lib/flex-surfaces). Een offerte met zulke regels krijgt de
+   * Flex-Surfaces-opmaak. Bewust geen productId: dit komt niet uit onze voorraad. */
+  flex?: FlexLineMeta;
+};
+
+export type FlexLineMeta = {
+  ref: string;
+  lengthMm: number;
+  widthMm: number;
+  /** FOB China, of zeevracht tot een haven. */
+  delivery: "fob" | "port";
+  /** "Valencia, Spain" — bij levering tot de haven. */
+  port?: string;
 };
 
 /** Geordende fase-definitie op een offerte/factuur (voor naam/volgorde/planning). */
@@ -3334,6 +3348,28 @@ export const kvCache = pgTable("kv_cache", {
   value: jsonb().notNull(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Flex-Surfaces: onze kostprijzen per variant voor bestellingen direct uit
+ * China (FOB = fabrieksprijs + 15% handling; tot de haven + 40% vracht/invoer).
+ * Staan bewust in de database en NIET in de code: de bron is intern. De vaste
+ * verkoopprijzen staan wel in de code (lib/flex-surfaces/prijslijst.ts).
+ * Ingelezen met scripts/flex-surfaces-kostprijzen.ts.
+ */
+export const flexCostPrices = pgTable(
+  "flex_cost_prices",
+  {
+    ref: text().notNull(),
+    lengthMm: integer().notNull(),
+    widthMm: integer().notNull(),
+    fobCost: numeric({ precision: 14, scale: 6 }),
+    valenciaCost: numeric({ precision: 14, scale: 6 }),
+    /** Datum van de bronlijst (yyyy-mm-dd). */
+    priceListDate: date().notNull(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ref, t.lengthMm, t.widthMm] })],
+);
 
 /** Vaste-venster-tellers voor `lib/rate-limit.ts` (raw SQL, zie hierboven). */
 export const rateLimits = pgTable("rate_limits", {

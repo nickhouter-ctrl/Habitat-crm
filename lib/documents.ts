@@ -398,7 +398,21 @@ export function normaliseLineItem(raw: unknown): DocumentLineItem | null {
     phase: typeof r.phase === "string" && r.phase.trim() ? r.phase.trim().slice(0, 100) : undefined,
     advanceRef:
       typeof r.advanceRef === "string" && r.advanceRef.trim() ? r.advanceRef.trim() : undefined,
+    flex: normaliseFlexMeta(r.flex),
   };
+}
+
+/** Flex-Surfaces-kenmerk van een regel; alles wat niet klopt valt weg. */
+function normaliseFlexMeta(raw: unknown): DocumentLineItem["flex"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const f = raw as Record<string, unknown>;
+  const ref = typeof f.ref === "string" ? f.ref.trim().slice(0, 40) : "";
+  const lengthMm = Number(f.lengthMm);
+  const widthMm = Number(f.widthMm);
+  const delivery = f.delivery === "fob" || f.delivery === "port" ? f.delivery : null;
+  if (!ref || !(lengthMm > 0) || !(widthMm > 0) || !delivery) return undefined;
+  const port = typeof f.port === "string" && f.port.trim() ? f.port.trim().slice(0, 80) : undefined;
+  return { ref, lengthMm, widthMm, delivery, ...(delivery === "port" && port ? { port } : {}) };
 }
 
 export function parseLineItems(json: string | null | undefined): DocumentLineItem[] {
