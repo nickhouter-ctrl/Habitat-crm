@@ -78,3 +78,19 @@ describe("Flex-kenmerk op een offerteregel", () => {
     expect(normaliseLineItem({ name: "x", units: 1, price: 1, flex: { ref: "", delivery: "boat" } })?.flex).toBeUndefined();
   });
 });
+
+import { werkelijkeMarge } from "../flex-surfaces/calc";
+
+describe("werkelijke marge met echte vracht (intern)", () => {
+  const KOST: FlexKosten = { "MS-353|3000x1200": { fob: 60, port: 80 } };
+  it("rekent FOB-kostprijs + echte vracht, klantprijs blijft gelijk", () => {
+    const u = calculate([{ key: "MS-353|3000x1200", panels: 50 }], "port", KOST);
+    const w = werkelijkeMarge(u, KOST, 290);
+    expect(u.total).toBe(7045.5);
+    expect(w).toEqual({ cost: 3290, grossProfit: 3755.5, margin: 3755.5 / 7045.5 });
+  });
+  it("niet bij FOB of zonder kostprijs", () => {
+    expect(werkelijkeMarge(calculate([{ key: "MS-353|3000x1200", panels: 50 }], "fob", KOST), KOST, 100)).toBeNull();
+    expect(werkelijkeMarge(calculate([{ key: "MS-353|3000x1200", panels: 50 }], "port"), {}, 100)).toBeNull();
+  });
+});

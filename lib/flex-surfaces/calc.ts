@@ -139,3 +139,25 @@ export function splitModel(model: string): { collection: string; colour: string 
   const colour = model.slice(i + 3).trim();
   return { collection: model.slice(0, i).trim(), colour: colour && colour !== "/" ? colour : null };
 }
+
+export type WerkelijkeMarge = { cost: number; grossProfit: number; margin: number | null };
+
+/**
+ * Intern: de marge met de ECHTE vracht van deze order in plaats van de 40%-
+ * opslag. Kosten = FOB-kostprijs (fabrieksprijs + 15% handling) × panelen +
+ * de vracht. Alleen voor levering tot de haven; de klantprijs verandert niet.
+ * null als niet van alle regels de FOB-kostprijs bekend is.
+ */
+export function werkelijkeMarge(u: Uitkomst, kosten: FlexKosten | null | undefined, vrachtEur: number): WerkelijkeMarge | null {
+  if (u.levering !== "port" || !(vrachtEur >= 0) || !u.lines.length) return null;
+  let cost = 0;
+  for (const l of u.lines) {
+    if (l.lineTotal == null) continue;
+    const fob = unitCost(l.variant, "fob", kosten);
+    if (fob == null) return null;
+    cost += fob * l.panels;
+  }
+  cost = round2(cost + vrachtEur);
+  const grossProfit = round2(u.total - cost);
+  return { cost, grossProfit, margin: u.total > 0 ? grossProfit / u.total : null };
+}

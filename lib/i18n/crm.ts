@@ -3937,6 +3937,18 @@ const rows: [string,string,string][] = [
   ["Zelfde vaste prijs voor elke haven; alleen de tekst op de offerte verandert.", "Mismo precio fijo para cada puerto; solo cambia el texto del presupuesto.", "Same fixed price for every port; only the text on the quotation changes."],
   ["Zoek op MS-nummer, model of kleur…", "Busca por número MS, modelo o color…", "Search by MS number, model or colour…"],
   ["Kostprijzen zijn nog niet ingelezen: marge en minimumprijs ontbreken. De verkoopprijzen kloppen wel.", "Los costes aún no se han importado: faltan el margen y el precio mínimo. Los precios de venta sí son correctos.", "Cost prices have not been imported yet: margin and minimum price are missing. The selling prices are correct."],
+  ["Kostprijs incl. 40% buffer", "Coste incl. 40% de margen de seguridad", "Cost incl. 40% buffer"],
+  ["Marge (veilig)", "Margen (seguro)", "Margin (safe)"],
+  ["Echte vracht van deze order (intern, optioneel)", "Flete real de este pedido (interno, opcional)", "Actual freight for this order (internal, optional)"],
+  ["De klant ziet altijd de vaste prijs. Vul de echte vracht in om te zien wat we werkelijk overhouden: kostprijs = fabrieksprijs + 15% handling + deze vracht, zonder 40%-buffer.", "El cliente siempre ve el precio fijo. Introduce el flete real para ver lo que realmente ganamos: coste = precio de fábrica + 15% de gestión + este flete, sin el 40% de margen de seguridad.", "The customer always sees the fixed price. Enter the actual freight to see what we really keep: cost = factory price + 15% handling + this freight, without the 40% buffer."],
+  ["Echte vracht", "Flete real", "Actual freight"],
+  ["Koers € per $", "Tipo de cambio € por $", "Rate € per $"],
+  ["Echte kostprijs", "Coste real", "Actual cost"],
+  ["echte brutowinst", "beneficio bruto real", "actual gross profit"],
+  ["echte marge", "margen real", "actual margin"],
+  ["buffer valt", "el margen de seguridad deja", "buffer saves"],
+  ["mee", "a favor", "in our favour"],
+  ["Niet te berekenen: niet van alle panelen is de kostprijs bekend.", "No se puede calcular: no se conoce el coste de todos los paneles.", "Cannot be calculated: the cost is not known for all panels."],
 ];
 export const crmEs = Object.fromEntries(rows.map(([key,es])=>[key,es]));
 export const crmEn = Object.fromEntries(rows.map(([key,,en])=>[key,en]));

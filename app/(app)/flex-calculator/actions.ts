@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { activities, contacts, type DocumentLineItem } from "@/lib/db/schema";
 import { insertNumberedDocument } from "@/lib/doc-number";
 import { computeTotals } from "@/lib/documents";
-import { calculate, sizeLabel, splitModel, unitCost, type Levering, type RegelInvoer } from "@/lib/flex-surfaces/calc";
+import { calculate, sizeLabel, splitModel, unitCost, werkelijkeMarge, type Levering, type RegelInvoer } from "@/lib/flex-surfaces/calc";
 import { loadFlexKosten } from "@/lib/flex-surfaces/kosten";
 import { FLEX_PRIJSLIJST_DATUM } from "@/lib/flex-surfaces/prijslijst";
 
@@ -84,6 +84,10 @@ export async function createFlexQuote(_prev: FlexQuoteState, formData: FormData)
   const today = new Date();
   const geldig = new Date(today.getTime() + 30 * 86_400_000);
   const notes = String(formData.get("notes") ?? "").trim().slice(0, 4000) || null;
+  // Intern: echte vracht (optioneel) → echte marge in de notitie. Klantprijs blijft gelijk.
+  const vrachtRaw = String(formData.get("actualFreightEur") ?? "").trim();
+  const vracht = vrachtRaw ? Number(vrachtRaw) : NaN;
+  const echt = Number.isFinite(vracht) && vracht >= 0 ? werkelijkeMarge(uitkomst, kosten, vracht) : null;
 
   const { id, docNumber } = await insertNumberedDocument("estimate", {
     kind: "estimate",
@@ -106,6 +110,10 @@ export async function createFlexQuote(_prev: FlexQuoteState, formData: FormData)
     subject: `Offerte ${docNumber} gemaakt met de Flex-Surfaces-calculator`,
     body: `${uitkomst.lines.length} regel(s) · ${leveringTekst} · prijslijst ${FLEX_PRIJSLIJST_DATUM} · verkoop € ${uitkomst.total.toFixed(2)} · ${uitkomst.totalCost != null && uitkomst.grossProfit != null ? `kostprijs € ${uitkomst.totalCost.toFixed(2)} · brutowinst € ${uitkomst.grossProfit.toFixed(2)}` : "kostprijs onbekend"}${
       uitkomst.lines.some((l) => l.belowTarget) ? " · LET OP: prijs onder de doelmarge" : ""
+    }${delivery === "port" ? " (kostprijs incl. 40% buffer)" : ""}${
+      echt
+        ? `\nMet echte vracht € ${vracht.toFixed(2)}: kostprijs € ${echt.cost.toFixed(2)} · brutowinst € ${echt.grossProfit.toFixed(2)}${echt.margin != null ? ` · marge ${(echt.margin * 100).toFixed(1)}%` : ""}`
+        : ""
     }`,
     contactId: contact.id,
     documentId: id,

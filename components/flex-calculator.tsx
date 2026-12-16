@@ -11,6 +11,7 @@ import {
   DOELMARGE,
   MIN_M2_PER_KLEUR,
   calculate,
+  werkelijkeMarge,
   sizeLabel,
   variantKey,
   type Levering,
@@ -62,6 +63,20 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
   );
   const shownNotes = notesTouched ? notes : packingSuggestion(rows);
 
+  // Intern: echte vracht van deze order (optioneel). De klantprijs blijft de
+  // vaste prijs met de 40%-buffer; dit laat alleen zien wat we echt overhouden.
+  const [vracht, setVracht] = useState("");
+  const [valuta, setValuta] = useState<"EUR" | "USD">("USD");
+  const [koers, setKoers] = useState("0.93");
+  const vrachtBedrag = Number(vracht.replace(",", "."));
+  const vrachtEur =
+    vracht.trim() === "" || !Number.isFinite(vrachtBedrag)
+      ? null
+      : valuta === "EUR"
+        ? vrachtBedrag
+        : vrachtBedrag * (Number(koers.replace(",", ".")) || 0);
+  const echt = vrachtEur != null ? werkelijkeMarge(uitkomst, kosten, vrachtEur) : null;
+
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...p } : r)));
 
   return (
@@ -74,6 +89,7 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
         value={JSON.stringify(rows.filter((r) => r.key).map((r) => ({ key: r.key, panels: Number(r.panels) || 0, price: r.price === "" ? null : Number(r.price.replace(",", ".")) })))}
       />
       <input type="hidden" name="notes" value={shownNotes} />
+      <input type="hidden" name="actualFreightEur" value={delivery === "port" && vrachtEur != null ? vrachtEur.toFixed(2) : ""} />
 
       <Card>
         <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
@@ -157,8 +173,8 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
                     <th className="py-1.5 pr-2 text-right font-medium">m²</th>
                     <th className="py-1.5 pr-2 text-right font-medium">{t("Prijs/paneel")}</th>
                     <th className="py-1.5 pr-2 text-right font-medium">{t("Totaal")}</th>
-                    <th className="py-1.5 pr-2 text-right font-medium">{t("Kostprijs")}</th>
-                    <th className="py-1.5 pr-2 text-right font-medium">{t("Marge")}</th>
+                    <th className="py-1.5 pr-2 text-right font-medium">{delivery === "port" ? t("Kostprijs incl. 40% buffer") : t("Kostprijs")}</th>
+                    <th className="py-1.5 pr-2 text-right font-medium">{delivery === "port" ? t("Marge (veilig)") : t("Marge")}</th>
                     <th className="py-1.5 text-right font-medium">{t("Minimumprijs")}</th>
                   </tr>
                 </thead>
@@ -208,6 +224,58 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
               {delivery === "port" ? t(" + 40% vracht en invoer") : ""}. {t("Minimumprijs = bij een doelmarge van")}{" "}
               {Math.round(DOELMARGE[delivery] * 100)}%. {t("Laatste kolom onderaan = brutowinst van de order.")}
             </p>
+            {delivery === "port" && (
+              <div className="rounded-md border border-dashed p-3">
+                <p className="text-sm font-medium">{t("Echte vracht van deze order (intern, optioneel)")}</p>
+                <p className="mb-2 text-xs text-muted">
+                  {t("De klant ziet altijd de vaste prijs. Vul de echte vracht in om te zien wat we werkelijk overhouden: kostprijs = fabrieksprijs + 15% handling + deze vracht, zonder 40%-buffer.")}
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <Input
+                    inputMode="decimal"
+                    value={vracht}
+                    onChange={(e) => setVracht(e.target.value)}
+                    placeholder="311"
+                    aria-label={t("Echte vracht")}
+                    className="w-32"
+                  />
+                  <select
+                    value={valuta}
+                    onChange={(e) => setValuta(e.target.value as "EUR" | "USD")}
+                    aria-label={t("Valuta")}
+                    className="h-9 rounded-md border bg-surface px-2 text-sm"
+                  >
+                    <option value="USD">$</option>
+                    <option value="EUR">€</option>
+                  </select>
+                  {valuta === "USD" && (
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      {t("Koers € per $")}
+                      <Input inputMode="decimal" value={koers} onChange={(e) => setKoers(e.target.value)} className="w-20" />
+                    </label>
+                  )}
+                </div>
+                {vrachtEur != null && (
+                  <p className="mt-2 text-sm">
+                    {echt ? (
+                      <>
+                        {t("Echte kostprijs")} <span className="tabular-nums">{eur(echt.cost)}</span> ·{" "}
+                        {t("echte brutowinst")} <span className="font-semibold tabular-nums text-success">{eur(echt.grossProfit)}</span> ·{" "}
+                        {t("echte marge")} <span className="font-semibold tabular-nums">{pct(echt.margin)}</span>
+                        {uitkomst.grossProfit != null && (
+                          <span className="text-muted">
+                            {" "}
+                            ({t("buffer valt")} {eur(echt.grossProfit - uitkomst.grossProfit)} {t("mee")})
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-muted">{t("Niet te berekenen: niet van alle panelen is de kostprijs bekend.")}</span>
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
             {Object.keys(kosten).length === 0 && (
               <p role="status" className="rounded-md bg-warning/10 p-2.5 text-sm text-warning">
                 {t("Kostprijzen zijn nog niet ingelezen: marge en minimumprijs ontbreken. De verkoopprijzen kloppen wel.")}
