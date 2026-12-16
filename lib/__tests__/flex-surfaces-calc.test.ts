@@ -12,7 +12,7 @@ const KOSTEN: FlexKosten = {
 
 describe("Flex-Surfaces calculator", () => {
   it("heeft de volledige vaste prijslijst", () => {
-    expect(FLEX_PRIJSLIJST).toHaveLength(376);
+    expect(FLEX_PRIJSLIJST).toHaveLength(548);
   });
 
   it("rekent de voorbeeldofferte MS-353 3000×1200, 50 panelen, na", () => {
