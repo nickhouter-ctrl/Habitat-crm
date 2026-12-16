@@ -13,6 +13,7 @@ import {
 } from "@react-pdf/renderer";
 
 import { shortHash } from "@/lib/canonical-json";
+import { localizeLineDescription } from "@/lib/category-labels";
 import { buildFlexQuotationInput, isFlexDocument } from "@/lib/flex-surfaces/quotation-data";
 import { renderFlexQuotationPdf } from "@/lib/flex-surfaces/quotation-pdf";
 import { COMPANY } from "@/lib/company";
@@ -825,7 +826,7 @@ function DocumentPdf({ doc }: { doc: PdfDoc }) {
                     {it.sku || it.dim ? (
                       <Text style={s.itemSku}>{[it.sku, it.dim].filter(Boolean).join("  ·  ")}</Text>
                     ) : null}
-                    {it.description ? <Text style={s.itemDesc}>{it.description}</Text> : null}
+                    {it.description ? <Text style={s.itemDesc}>{localizeLineDescription(it.description, locale)}</Text> : null}
 
                   </View>
                   <Text style={s.cCat}>{catLabel(it.category, locale)}</Text>
