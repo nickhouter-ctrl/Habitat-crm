@@ -35,6 +35,13 @@ describe("Flex-Surfaces calculator", () => {
     expect(r.lines.every((l) => !l.underMinimum)).toBe(true); // 180 + 21,6 m²
   });
 
+  it("de lijstprijs zelf geeft nooit een waarschuwing, ook als hij onder de minimumprijs ligt", () => {
+    // Verzonnen kostprijs, zo hoog dat de lijstprijs onder de minimumprijs valt.
+    const r = calculate([{ key: "MS-353|3000x1200", panels: 60 }], "port", { "MS-353|3000x1200": { fob: 100, port: 120 } });
+    expect(r.lines[0].minPrice).toBe(200);
+    expect(r.lines[0].belowTarget).toBe(false);
+  });
+
   it("een eigen prijs onder de doelmarge wordt gemarkeerd", () => {
     const r = calculate([{ key: "MS-353|3000x1200", panels: 60, price: 120 }], "port", KOSTEN);
     expect(r.lines[0].unitPrice).toBe(120);

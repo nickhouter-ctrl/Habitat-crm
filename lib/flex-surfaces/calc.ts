@@ -108,7 +108,9 @@ export function calculate(invoer: RegelInvoer[], levering: Levering, kosten?: Fl
       grossProfit,
       margin,
       minPrice,
-      belowTarget: unitPrice != null && minPrice != null && unitPrice < minPrice,
+      // Alleen een EIGEN prijs onder de minimumprijs is een waarschuwing waard: de
+      // vaste lijstprijs is de afgesproken prijs en geeft nooit een waarschuwing.
+      belowTarget: eigen != null && minPrice != null && eigen < minPrice,
       underMinimum: (m2PerRef.get(v.ref) ?? 0) < MIN_M2_PER_KLEUR,
     };
   });
