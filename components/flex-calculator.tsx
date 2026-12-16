@@ -165,7 +165,7 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
         <Card>
           <CardContent className="space-y-3 pt-5">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="w-full min-w-[720px] text-sm">
                 <thead className="text-left text-xs text-muted">
                   <tr>
                     <th className="py-1.5 pr-2 font-medium">{t("Paneel")}</th>
@@ -174,6 +174,7 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
                     <th className="py-1.5 pr-2 text-right font-medium">{t("Prijs/paneel")}</th>
                     <th className="py-1.5 pr-2 text-right font-medium">{t("Totaal")}</th>
                     <th className="py-1.5 pr-2 text-right font-medium">{delivery === "port" ? t("Kostprijs incl. 40% buffer") : t("Kostprijs")}</th>
+                    <th className="py-1.5 pr-2 text-right font-medium">{delivery === "port" ? t("Winst (veilig)") : t("Winst")}</th>
                     <th className="py-1.5 pr-2 text-right font-medium">{delivery === "port" ? t("Marge (veilig)") : t("Marge")}</th>
                     <th className="py-1.5 text-right font-medium">{t("Minimumprijs")}</th>
                   </tr>
@@ -200,6 +201,7 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
                       </td>
                       <td className="py-2 pr-2 text-right tabular-nums">{eur(l.lineTotal)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums text-muted">{eur(l.cost)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums text-success">{eur(l.grossProfit)}</td>
                       <td className={`py-2 pr-2 text-right tabular-nums ${l.belowTarget ? "font-medium text-danger" : ""}`}>{pct(l.margin)}</td>
                       <td className="py-2 text-right tabular-nums text-muted">{eur(l.minPrice)}</td>
                     </tr>
@@ -213,8 +215,9 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
                     <td />
                     <td className="py-2 pr-2 text-right tabular-nums">{eur(uitkomst.total)}</td>
                     <td className="py-2 pr-2 text-right tabular-nums text-muted">{eur(uitkomst.totalCost)}</td>
+                    <td className="py-2 pr-2 text-right tabular-nums text-success">{eur(uitkomst.grossProfit)}</td>
                     <td className="py-2 pr-2 text-right tabular-nums">{pct(uitkomst.margin)}</td>
-                    <td className="py-2 text-right tabular-nums text-success">{eur(uitkomst.grossProfit)}</td>
+                    <td />
                   </tr>
                 </tfoot>
               </table>
@@ -222,7 +225,7 @@ export function FlexCalculator({ customers, canCreate, kosten }: { customers: Co
             <p className="text-xs text-muted">
               {t("Intern — komt niet op de offerte. Kostprijs = fabrieksprijs + 15% handling")}
               {delivery === "port" ? t(" + 40% vracht en invoer") : ""}. {t("Minimumprijs = bij een doelmarge van")}{" "}
-              {Math.round(DOELMARGE[delivery] * 100)}%. {t("Laatste kolom onderaan = brutowinst van de order.")}
+              {Math.round(DOELMARGE[delivery] * 100)}%. {t("Winst = brutowinst (verkoop min kostprijs).")}
             </p>
             {delivery === "port" && (
               <div className="rounded-md border border-dashed p-3">

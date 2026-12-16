@@ -3949,6 +3949,8 @@ const rows: [string,string,string][] = [
   ["buffer valt", "el margen de seguridad deja", "buffer saves"],
   ["mee", "a favor", "in our favour"],
   ["Niet te berekenen: niet van alle panelen is de kostprijs bekend.", "No se puede calcular: no se conoce el coste de todos los paneles.", "Cannot be calculated: the cost is not known for all panels."],
+  ["Winst (veilig)", "Beneficio (seguro)", "Profit (safe)"],
+  ["Winst = brutowinst (verkoop min kostprijs).", "Beneficio = beneficio bruto (venta menos coste).", "Profit = gross profit (sales minus cost)."],
 ];
 export const crmEs = Object.fromEntries(rows.map(([key,es])=>[key,es]));
 export const crmEn = Object.fromEntries(rows.map(([key,,en])=>[key,en]));

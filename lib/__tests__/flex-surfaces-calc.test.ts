@@ -22,7 +22,7 @@ describe("Flex-Surfaces calculator", () => {
     expect(port.m2).toBe(180);
     expect(port.lines[0].underMinimum).toBe(true); // 180 < 200 m²
     expect(port.grossProfit).toBe(3045.5); // 7045,50 − 50 × 80
-    expect(port.lines[0].minPrice).toBe(133.34); // 80 ÷ 0,6, naar boven
+    expect(port.lines[0].minPrice).toBe(131.15); // 80 ÷ 0,61, naar boven
 
     const fob = calculate([{ key: "MS-353|3000x1200", panels: 50 }], "fob", KOSTEN);
     expect(fob.total).toBe(4706.5);
@@ -33,6 +33,13 @@ describe("Flex-Surfaces calculator", () => {
   it("telt het minimum per kleur over alle maten", () => {
     const r = calculate([{ key: "MS-353|3000x1200", panels: 50 }, { key: "MS-353|3000x600", panels: 12 }], "port");
     expect(r.lines.every((l) => !l.underMinimum)).toBe(true); // 180 + 21,6 m²
+  });
+
+  it("de lijstprijs zelf geeft nooit een waarschuwing, ook als hij onder de minimumprijs ligt", () => {
+    // Verzonnen kostprijs, zo hoog dat de lijstprijs onder de minimumprijs valt.
+    const r = calculate([{ key: "MS-353|3000x1200", panels: 60 }], "port", { "MS-353|3000x1200": { fob: 100, port: 120 } });
+    expect(r.lines[0].minPrice).toBe(196.73); // 120 ÷ 0,61, naar boven
+    expect(r.lines[0].belowTarget).toBe(false);
   });
 
   it("een eigen prijs onder de doelmarge wordt gemarkeerd", () => {

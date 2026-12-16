@@ -8,8 +8,9 @@ import type { FlexKosten, FlexPrijsRegel } from "./types";
 
 export type Levering = "fob" | "port";
 
-/** Doelmarges uit het Negotiation-tabblad: FOB 33%, tot de haven 40%. */
-export const DOELMARGE: Record<Levering, number> = { fob: 0.33, port: 0.4 };
+/** Doelmarges: FOB 33%, tot de haven 39% (Nick 16-12: "39% is meer dan genoeg";
+ * de echte marge ligt hoger omdat de 40% voor vracht/invoer een buffer is). */
+export const DOELMARGE: Record<Levering, number> = { fob: 0.33, port: 0.39 };
 /** Fabrieksminimum per kleur. */
 export const MIN_M2_PER_KLEUR = 200;
 
@@ -108,7 +109,9 @@ export function calculate(invoer: RegelInvoer[], levering: Levering, kosten?: Fl
       grossProfit,
       margin,
       minPrice,
-      belowTarget: unitPrice != null && minPrice != null && unitPrice < minPrice,
+      // Alleen een EIGEN prijs onder de minimumprijs is een waarschuwing waard: de
+      // vaste lijstprijs is de afgesproken prijs en geeft nooit een waarschuwing.
+      belowTarget: eigen != null && minPrice != null && eigen < minPrice,
       underMinimum: (m2PerRef.get(v.ref) ?? 0) < MIN_M2_PER_KLEUR,
     };
   });
