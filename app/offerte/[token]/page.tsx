@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { localizeLineDescription } from "@/lib/category-labels";
 import { db } from "@/lib/db";
 import { documents } from "@/lib/db/schema";
 import { lineNet } from "@/lib/documents";
@@ -207,7 +208,7 @@ export default async function PublicOffertePage({
                   <td className="py-2.5 pr-2">
                     <span className="font-medium">{it.name}</span>
                     {it.description && (
-                      <span className="block text-xs text-muted">{it.description}</span>
+                      <span className="block text-xs text-muted">{localizeLineDescription(it.description, lang)}</span>
                     )}
                   </td>
                   <td className="py-2.5 pr-6 text-right tabular-nums">{it.units}</td>

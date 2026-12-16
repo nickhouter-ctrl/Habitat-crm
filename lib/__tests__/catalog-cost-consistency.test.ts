@@ -16,7 +16,7 @@ const line = { name: "Rowena", productId: "stone", description: "1200*600 · MS-
 describe("consistent product accounting", () => {
   it("uses the same selected size for invoices, contacts, projects, funding and credits", () => {
     expect(lineMaterialCostEur(line, resolve)).toBe(20.74);
-    expect(docProductMargin([line], resolve)).toEqual({ revenue: 78.76, cost: 20.74, uncostedRevenue: 0 });
+    expect(docProductMargin([line], resolve)).toEqual({ revenue: 78.77, cost: 20.74, uncostedRevenue: 0 });
     const docs = [
       { kind: "invoice", status: "paid", issueDate: "2026-10-20", items: [line] },
       { kind: "creditnote", status: "paid", issueDate: "2026-10-20", items: [{ ...line, units: 1 }] },
@@ -35,7 +35,7 @@ describe("consistent product accounting", () => {
       { name: "Arbeid", category: "arbeid", units: 1, price: 1000 },
     ] }];
     const result = invoiceProductMargin(docs, resolve, "2026-10-01");
-    expect(result.all).toEqual({ revenue: 78.76, cost: 20.74, uncostedLines: 1, marginPct: 74 });
+    expect(result.all).toEqual({ revenue: 78.77, cost: 20.74, uncostedLines: 1, marginPct: 74 });
     expect(result.month).toEqual(result.all);
     expect(invoiceProductMargin(docs, resolve, "2026-11-01").month.marginPct).toBeNull();
   });

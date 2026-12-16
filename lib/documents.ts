@@ -41,7 +41,12 @@ export function lineUnitPrice(item: Pick<DocumentLineItem, "price" | "discount">
 }
 
 export function lineNet(item: Pick<DocumentLineItem, "units" | "price" | "discount">): number {
-  return round2((Number(item.units) || 0) * lineUnitPrice(item));
+  // Zoals Holded: eerst aantal × stukprijs, dán de korting, en pas op het
+  // regelbedrag afronden. Niet de stukprijs-na-korting eerst op centen afronden —
+  // 50 × (41,28 − 20%) gaf zo €1.651,00 i.p.v. €1.651,20 (FAC-2026-0050).
+  const units = Number(item.units) || 0;
+  const price = Number(item.price) || 0;
+  return round2(units * price * (1 - clampPct(item.discount) / 100));
 }
 
 export function lineTax(item: DocumentLineItem): number {
