@@ -68,6 +68,8 @@ type Row = {
    * moet het opslaan overleven, anders wordt het voorschot nooit als
    * verrekend gemarkeerd en trekt een volgende factuur het nóg een keer af. */
   advanceRef?: string;
+  /** Flex-Surfaces-regel (direct uit China): moet het opslaan overleven. */
+  flex?: DocumentLineItem["flex"];
 };
 
 /** Kozijn-import: +15% handling en +40% invoer bovenop de leveranciersprijs. */
@@ -156,6 +158,7 @@ export function LineItemsEditor({
           supplierPriceEur: it.supplierPriceEur != null ? String(it.supplierPriceEur) : undefined,
           marginPct: it.marginPct != null ? String(it.marginPct) : undefined,
           advanceRef: it.advanceRef ?? undefined,
+          flex: it.flex,
         }))
       : [emptyRow()],
   );
@@ -502,6 +505,7 @@ export function LineItemsEditor({
               r.supplierPriceEur != null && r.supplierPriceEur !== "" ? Number(r.supplierPriceEur) : undefined,
             marginPct: r.marginPct != null && r.marginPct !== "" ? Number(r.marginPct) : undefined,
             advanceRef: r.advanceRef || undefined,
+            flex: r.flex,
           })),
         )}
       />

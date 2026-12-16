@@ -94,7 +94,7 @@ export const MODULES: ModuleDef[] = [
   { key: "klantopvolging", label: "Klantopvolging", paths: ["/opvolging", "/beurs/opvolging"] },
   { key: "verkooppunten", label: "Verkooppunten", paths: ["/wederverkopers"] },
   { key: "voorraad", label: "Voorraad", paths: ["/voorraad"] },
-  { key: "verkoopprijzen", label: "Verkoopprijzen", paths: ["/prijslijst", "/wederverkopers/prijzen"] },
+  { key: "verkoopprijzen", label: "Verkoopprijzen", paths: ["/prijslijst", "/wederverkopers/prijzen", "/flex-calculator"] },
   { key: "leads", label: "Leads", paths: ["/leads"] },
   { key: "broadcast", label: "Broadcast", paths: ["/broadcast"] },
   { key: "assistent", label: "Assistent", paths: ["/assistent", "/autopilot"] },
