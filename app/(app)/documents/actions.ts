@@ -1619,9 +1619,9 @@ export async function createInvoiceFromProforma(proformaId: string) {
 }
 
 /**
- * Maak een creditnota die hoort bij een factuur. Het nummer is afgeleid van het
- * factuurnummer (FAC-2026-0011 → CN-2026-0011), zodat je altijd ziet bij welke
- * factuur de creditnota hoort. Gekoppeld via source_document_id. De regels worden
+ * Maak een creditnota die hoort bij een factuur. Het nummer komt uit de eigen,
+ * doorlopende CN-reeks (CN-2026-0032, -0033, …); de factuur staat in de titel en
+ * de koppeling loopt via source_document_id. De regels worden
  * gekopieerd (volledige creditering) — je kunt op de volgende pagina regels
  * aanpassen of verwijderen voor een deel-creditnota.
  */
@@ -1630,28 +1630,12 @@ export async function createCreditNoteFromInvoice(invoiceId: string) {
   const inv = await db.query.documents.findFirst({ where: eq(documents.id, invoiceId) });
   if (!inv || inv.kind !== "invoice") return;
 
-  // Nummer afleiden van de factuur: FAC-2026-0011 → CN-2026-0011; anders CN-<nr>.
   const invNr = (inv.docNumber ?? "").trim();
-  const facMatch = invNr.match(/^FAC[-_ ]?(.+)$/i);
-  const base = invNr ? `CN-${facMatch ? facMatch[1] : invNr}` : "CN";
-  // Uniek houden (meerdere creditnota's bij dezelfde factuur → -2, -3, …).
-  let docNumber = base;
-  for (let i = 2; ; i++) {
-    const exists = await db.query.documents.findFirst({
-      where: eq(documents.docNumber, docNumber),
-      columns: { id: true },
-    });
-    if (!exists) break;
-    docNumber = `${base}-${i}`;
-  }
-
   const today = new Date().toISOString().slice(0, 10);
-  const [row] = await db
-    .insert(documents)
-    .values({
+  // Opvolgend nummer uit de CN-reeks (race-vrij, zie insertNumberedDocument).
+  const row = await insertNumberedDocument("creditnote", {
       kind: "creditnote",
       status: "draft",
-      docNumber,
       sourceDocumentId: inv.id, // koppeling creditnota → factuur
       title: `Creditnota bij ${invNr || "factuur"}`,
       contactId: inv.contactId,
@@ -1666,8 +1650,7 @@ export async function createCreditNoteFromInvoice(invoiceId: string) {
       totalEur: inv.totalEur,
       items: normalizeDocItems(inv.items),
       notes: inv.notes,
-    })
-    .returning({ id: documents.id });
+    });
 
   revalidateAround("creditnote");
   revalidatePath(`/documents/${invoiceId}`);
@@ -1723,19 +1706,6 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
   const invNr = (inv.docNumber ?? "").trim();
   const today = new Date().toISOString().slice(0, 10);
 
-  // Nummer in dezelfde reeks als de eerste creditnota (CN-… met -2/-3-suffix).
-  const facMatch = invNr.match(/^FAC[-_ ]?(.+)$/i);
-  const basis = invNr ? `CN-${facMatch ? facMatch[1] : invNr}` : "CN";
-  let cnNummer = basis;
-  for (let i = 2; ; i++) {
-    const bestaat = await db.query.documents.findFirst({
-      where: eq(documents.docNumber, cnNummer),
-      columns: { id: true },
-    });
-    if (!bestaat) break;
-    cnNummer = `${basis}-${i}`;
-  }
-
   // Regels van de restant-creditnota: alle originele regels + de eerdere
   // crediteringen als tegenboeking (negatieve aantallen). Zo blijft de
   // btw-uitsplitsing per regel exact kloppen.
@@ -1750,12 +1720,10 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
     ),
   ];
 
-  const [restCn] = await db
-    .insert(documents)
-    .values({
+  // Nummer uit de doorlopende CN-reeks.
+  const restCn = await insertNumberedDocument("creditnote", {
       kind: "creditnote",
       status: "draft",
-      docNumber: cnNummer,
       sourceDocumentId: inv.id,
       title: `Creditnota restant ${invNr || "factuur"} — vervangen door aangepaste factuur`,
       contactId: inv.contactId,
@@ -1770,8 +1738,7 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
       totalEur: restIncl.toFixed(2),
       items: restItems,
       notes: `Restant-creditering van factuur ${invNr}; er volgt een aangepaste factuur.`,
-    })
-    .returning({ id: documents.id, docNumber: documents.docNumber });
+    });
 
   // De aangepaste factuur: alle originele regels, klaar om bij te werken.
   // Nummer in de gewone FAC-reeks; koppeling naar het origineel via
