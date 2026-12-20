@@ -4,7 +4,7 @@ import { createContext, useContext, useRef, useState, type ReactNode } from "rea
 import Link from "next/link";
 import { useT } from "./taal-provider";
 
-export type FinancialSection = { title: string; columns: string[]; rows: { cells: string[]; href?: string }[]; note?: string };
+export type FinancialSection = { title: string; columns: string[]; rows: { cells: string[]; href?: string; total?: boolean }[]; note?: string };
 export type FinancialDetail = { title: string; formula: string; sections: FinancialSection[] };
 const Context = createContext<((key: string) => void) | null>(null);
 
@@ -13,7 +13,7 @@ export function FinancialTable({ section }: { section: FinancialSection }) {
     {section.note && <p className="mb-3 text-xs text-muted">{section.note}</p>}
     <div className="overflow-x-auto rounded-lg border"><table className="w-full text-left text-sm">
       <thead className="bg-background text-xs text-muted"><tr>{section.columns.map((c,i) => <th key={i} className="px-3 py-2 font-medium">{c}</th>)}</tr></thead>
-      <tbody>{section.rows.map((row,i) => <tr className="border-t" key={i}>{row.cells.map((cell,j) => <td key={j} className="px-3 py-2 align-top tabular-nums">{j === 0 && row.href ? <Link href={row.href} className="text-accent underline underline-offset-2">{cell}</Link> : cell}</td>)}</tr>)}</tbody>
+      <tbody>{section.rows.map((row,i) => <tr className={row.total ? "border-t-2 font-semibold" : "border-t"} key={i}>{row.cells.map((cell,j) => <td key={j} className="px-3 py-2 align-top tabular-nums">{j === 0 && row.href ? <Link href={row.href} className="text-accent underline underline-offset-2">{cell}</Link> : cell}</td>)}</tr>)}</tbody>
     </table></div>
   </section>;
 }
