@@ -158,8 +158,8 @@ describe("koppelen", () => {
     expect(isSheetFile("factuur 2260094Luis.xlsx")).toBe(false);
     expect(isSheetFile("FRA. 0035 HABITAT & ONE SL.pdf")).toBe(false);
   });
-  it("terugmailen alleen als het zeker aan de leverancier ligt, en één keer (05-12)", () => {
-    expect(magTerugmailen({ supplierFaults: 1, ourFaults: 0, alGemaild: false })).toBe(true);
+  it("stuurt nooit automatisch terug, ook niet bij een ogenschijnlijk zekere fout", () => {
+    expect(magTerugmailen({ supplierFaults: 1, ourFaults: 0, alGemaild: false })).toBe(false);
     // 05-12: bedrag "klopte niet" én al uren op die dagen → verkeerde (oude) staat gepakt
     expect(magTerugmailen({ supplierFaults: 1, ourFaults: 1, alGemaild: false })).toBe(false);
     expect(magTerugmailen({ supplierFaults: 1, ourFaults: 0, alGemaild: true })).toBe(false);

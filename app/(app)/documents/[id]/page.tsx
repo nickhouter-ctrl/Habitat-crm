@@ -5,7 +5,7 @@ import { loadCatalogLineCost } from "@/lib/catalog-costs";
 import { TabsRoot, TabsBar, TabPanel } from "@/components/tabs";
 import { datumTaal } from "@/lib/i18n/server";
 import { tekst as uiTranslation } from '@/lib/i18n/server';
-import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, ne, or } from "drizzle-orm";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -29,7 +29,7 @@ import {
   Tr,
 } from "@/components/ui";
 import { db } from "@/lib/db";
-import { brands, companies, deliveries, documents, holdedSyncMap, products } from "@/lib/db/schema";
+import { activities, brands, companies, deliveries, documents, holdedSyncMap, products } from "@/lib/db/schema";
 import { SubmitButton } from "@/components/submit-button";
 import { documentSummary, lineCostEur, lineDiscountAmount, lineGross, lineNet, lineTax, lineTotalIncl, normalizeDocItems } from "@/lib/documents";
 import { missingBillingFields } from "@/lib/invoice-validation";
@@ -61,6 +61,7 @@ import { markPickedUp, undoPickedUp } from "../../leveringen/actions";
 import { documentFileUrl } from "@/lib/storage";
 import { documentKindMeta, documentStatusMeta } from "../../_meta";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { QuoteReminderForm } from "@/components/quote-reminder-form";
 import { DocumentAttachmentsUploader } from "@/components/document-attachments-uploader";
 
 export async function generateMetadata({
@@ -88,6 +89,15 @@ const STATUS_OPTIONS = [
   "overdue",
   "void",
 ] as const;
+
+/** Geldig-tot voor het herinneringsformulier: de huidige, of over twee weken als die verlopen is. */
+function geldigheid(dueDate: string | null) {
+  const vandaag = new Date().toISOString().slice(0, 10);
+  const offerteVerlopen = !!dueDate && dueDate < vandaag;
+  const standaardGeldigTot =
+    dueDate && !offerteVerlopen ? dueDate : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+  return { offerteVerlopen, standaardGeldigTot };
+}
 
 export default async function DocumentDetailPage({
   params,
@@ -419,6 +429,19 @@ export default async function DocumentDetailPage({
   const host = h.get("host") ?? "";
   const proto = h.get("x-forwarded-proto") ?? (host.includes("localhost") ? "http" : "https");
   const publicUrl = doc.acceptToken ? `${proto}://${host}/offerte/${doc.acceptToken}` : null;
+
+  // Herinnering bij een verstuurde offerte zonder reactie (zelfde onderwerp als
+  // sendQuoteReminderNow in de tijdlijn zet).
+  const kanHerinneren =
+    doc.kind === "estimate" && !!doc.sentAt && !!doc.acceptToken && !doc.acceptedAt && !doc.rejectedAt && !doc.signature;
+  const herinneringen = kanHerinneren
+    ? await db
+        .select({ at: activities.createdAt })
+        .from(activities)
+        .where(and(eq(activities.documentId, id), like(activities.subject, "Offerte-herinnering%")))
+        .orderBy(desc(activities.createdAt))
+    : [];
+  const { offerteVerlopen, standaardGeldigTot } = geldigheid(doc.dueDate);
 
   return (
     <>
@@ -828,6 +851,19 @@ export default async function DocumentDetailPage({
                     <p className="text-muted">{uiT("Nog geen reactie van de klant.")}</p>
                   )}
                 </div>
+              )}
+
+              {kanHerinneren && (
+                <QuoteReminderForm
+                  documentId={id}
+                  email={doc.contact?.email ?? ""}
+                  defaultValidUntil={standaardGeldigTot}
+                  expired={offerteVerlopen}
+                  previous={{
+                    count: herinneringen.length,
+                    last: herinneringen[0]?.at ? formatDate(herinneringen[0].at, uiDateLocale) : null,
+                  }}
+                />
               )}
 
               {doc.kind === "estimate" && !doc.signature && (

@@ -29,6 +29,7 @@ import { and, eq } from "drizzle-orm";
 import sharp from "sharp";
 
 import { parseBrauerCode, BRAUER_HENDELS } from "@/lib/brauer";
+import { brauerPrijs } from "@/lib/brauer-prijs";
 import { db } from "@/lib/db";
 import { brands, productVariants, products, type ProductOptionAxis } from "@/lib/db/schema";
 import { applyImport } from "@/lib/import/apply-import";
@@ -96,12 +97,7 @@ const BTW = 21;
  * op € 5, daarboven op € 10. De adviesprijs zelf blijft als lijstprijs bewaard;
  * de inkoop blijft de helft van die adviesprijs.
  */
-const nettePrijs = (adviesEx: number): number => {
-  const incl = adviesEx * (1 + BTW / 100);
-  const stap = incl < 100 ? 1 : incl < 1000 ? 5 : 10;
-  const inclNet = Math.ceil(incl / stap - 1e-9) * stap;
-  return Math.round((inclNet / (1 + BTW / 100)) * 100) / 100;
-};
+const nettePrijs = (adviesEx: number): number => brauerPrijs(adviesEx, BTW);
 const beschikbaar = (status: string | null | undefined): "stock" | "order_only" =>
   /^uit voorraad leverbaar$/i.test((status ?? "").trim()) ? "stock" : "order_only";
 /** "Per 1-2-2027 uit voorraad leverbaar" → "2027-02-01"; anders null. Gaat mee in specs.leverbaarVanaf. */

@@ -28,6 +28,7 @@ import {
 } from "@/lib/db/schema";
 import { verifyWorkerPurchase, workerInvoiceTag } from "@/lib/worker-holded-delivery";
 import { parsePoLineItems } from "@/lib/purchase-orders";
+import { localizeLineDescription } from "@/lib/category-labels";
 import { normalizeDocItems } from "@/lib/documents";
 import { behoudLokaleRegelinfo } from "@/lib/holded/regels-behouden";
 import { syncProjectReceiptFromDocument } from "@/lib/project-receipts";
@@ -866,6 +867,12 @@ async function holdedDocumentBody(doc: typeof documents.$inferSelect): Promise<R
         ).map((p) => [p.id, p.holdedProductId]),
       )
     : new Map<string, string | null>();
+  // Omschrijving in de taal van de klant: een productcategorie ("Schakelaars,
+  // stopcontacten & dimmers") kwam anders in het Nederlands op de factuur.
+  const klantTaal = doc.contactId
+    ? ((await db.query.contacts.findFirst({ where: eq(contacts.id, doc.contactId), columns: { preferredLanguage: true } }))
+        ?.preferredLanguage ?? null)
+    : null;
   // Het project in Holded, per regel — dat werd steeds met de hand gezet.
   const holdedProject = await holdedProjectVoor(doc.projectId);
   // Holded's create-API verwacht `items` met `subtotal` (stuksprijs ex. BTW) en
@@ -874,7 +881,7 @@ async function holdedDocumentBody(doc: typeof documents.$inferSelect): Promise<R
     const hid = it.productId ? productLookup.get(it.productId) : null;
     return {
       name: it.name,
-      ...(it.description ? { desc: it.description } : {}),
+      ...(it.description ? { desc: localizeLineDescription(it.description, klantTaal) } : {}),
       ...(hid ? { productId: hid } : {}),
       units: Number(it.units) || 0,
       subtotal: Number(it.price) || 0,

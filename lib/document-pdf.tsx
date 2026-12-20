@@ -13,6 +13,9 @@ import {
 } from "@react-pdf/renderer";
 
 import { shortHash } from "@/lib/canonical-json";
+import { localizeLineDescription } from "@/lib/category-labels";
+import { buildFlexQuotationInput, isFlexDocument } from "@/lib/flex-surfaces/quotation-data";
+import { renderFlexQuotationPdf } from "@/lib/flex-surfaces/quotation-pdf";
 import { COMPANY } from "@/lib/company";
 import { CONTRACT_T } from "@/lib/contract-terms";
 import type { DocumentLineItem, DocumentSignature } from "@/lib/db/schema";
@@ -823,7 +826,7 @@ function DocumentPdf({ doc }: { doc: PdfDoc }) {
                     {it.sku || it.dim ? (
                       <Text style={s.itemSku}>{[it.sku, it.dim].filter(Boolean).join("  ·  ")}</Text>
                     ) : null}
-                    {it.description ? <Text style={s.itemDesc}>{it.description}</Text> : null}
+                    {it.description ? <Text style={s.itemDesc}>{localizeLineDescription(it.description, locale)}</Text> : null}
 
                   </View>
                   <Text style={s.cCat}>{catLabel(it.category, locale)}</Text>
@@ -1113,6 +1116,28 @@ async function fetchSfeerImages(): Promise<ExampleImage[]> {
  * pakbonnen blijven clean en slaan die pagina's over.
  */
 export async function renderDocumentPdf(doc: PdfDoc): Promise<Buffer> {
+  // Flex-Surfaces-offerte (direct uit China, vaste prijslijst): eigen opmaak.
+  // Niet bij een (concept-)overeenkomst — die blijft de gewone opmaak met artikelen.
+  if (!doc.signature && !doc.contractPreview && isFlexDocument(doc.kind, doc.items)) {
+    return renderFlexQuotationPdf(
+      await buildFlexQuotationInput({
+        docNumber: doc.docNumber ?? null,
+        issueDate: doc.issueDate ?? null,
+        dueDate: doc.dueDate ?? null,
+        items: doc.items,
+        subtotalEur: doc.subtotalEur ?? 0,
+        taxEur: doc.taxEur ?? 0,
+        totalEur: doc.totalEur ?? 0,
+        notes: doc.notes ?? null,
+        vatReverseCharge: doc.vatReverseCharge ?? false,
+        contactName: doc.contactName ?? null,
+        companyName: doc.companyName ?? null,
+        contactAddressLine: doc.contactAddressLine ?? null,
+        contactAddressRegion: doc.contactAddressRegion ?? null,
+        contactVat: doc.contactVat ?? null,
+      }),
+    );
+  }
   const exampleImages = doc.exampleImages ?? (await fetchSfeerImages());
   return renderToBuffer(<DocumentPdf doc={{ ...doc, exampleImages }} />);
 }

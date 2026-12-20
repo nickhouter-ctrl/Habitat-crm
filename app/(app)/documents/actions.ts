@@ -27,6 +27,7 @@ import {
   accountReminderEmail,
   offerteEmail,
   paymentReminderEmail,
+  quoteReminderEmail,
   reviewRequestEmail,
   sendEmail,
   type ReminderLevel,
@@ -37,6 +38,7 @@ import { renderDocumentPdf } from "@/lib/document-pdf";
 import { enrichDocItemsForPdf } from "@/lib/document-pdf-data";
 import { uploadDocumentFile, deleteDocumentFile, fetchDocumentFileBytes, signDocumentUpload } from "@/lib/storage";
 import { pushDocumentToHolded, updateDocumentInHolded } from "@/lib/holded/sync";
+import { holdedAutoPushEnabled } from "@/lib/holded/auto-push";
 import { holded } from "@/lib/holded/client";
 import { formatDate, formatEUR } from "@/lib/utils";
 
@@ -708,6 +710,126 @@ export async function sendAccountReminder(
   return { ok: true };
 }
 
+/** Onderwerp waarmee een offerte-herinnering in de tijdlijn komt; ook de teller leest hierop. */
+const OFFERTE_HERINNERING = "Offerte-herinnering";
+
+const KLANT_DATUM: Record<string, string> = { nl: "nl-NL", en: "en-GB", es: "es-ES", de: "de-DE" };
+
+/**
+ * Herinnering bij een verstuurde offerte waar de klant (nog) niet op reageerde:
+ * "goed ontvangen? nog vragen?" met de link naar de offerte. Optioneel verlengt
+ * de medewerker de geldigheid (geldig-tot + klant-link) en voegt een eigen regel
+ * toe. Altijd een expliciete actie — er gaat hier niets automatisch.
+ */
+export async function sendQuoteReminderNow(
+  id: string,
+  formData: FormData,
+): Promise<{ ok: boolean; error?: string; count?: number }> {
+  const actor = await requireUser();
+  const doc = await db.query.documents.findFirst({
+    where: and(eq(documents.id, id), eq(documents.kind, "estimate")),
+    columns: {
+      id: true,
+      docNumber: true,
+      title: true,
+      status: true,
+      sentAt: true,
+      dueDate: true,
+      acceptedAt: true,
+      rejectedAt: true,
+      acceptToken: true,
+      acceptTokenExpiresAt: true,
+      contactId: true,
+    },
+    with: { contact: { columns: { name: true, email: true, preferredLanguage: true } } },
+  });
+  if (!doc) return { ok: false, error: "Offerte niet gevonden." };
+  if (!doc.sentAt || !doc.acceptToken) return { ok: false, error: "Deze offerte is nog niet verstuurd — verstuur 'm eerst." };
+  if (doc.acceptedAt) return { ok: false, error: "De klant heeft deze offerte al geaccepteerd." };
+  if (doc.rejectedAt) return { ok: false, error: "De klant heeft deze offerte afgewezen." };
+  const to = String(formData.get("to") ?? "").trim() || doc.contact?.email || "";
+  if (!to) return { ok: false, error: "Geen e-mailadres bij de klant bekend." };
+  if (!z.string().email().safeParse(to).success) return { ok: false, error: "Ongeldig e-mailadres." };
+
+  // Geldig tot: leeg = laten zoals het is; een datum in de toekomst verlengt.
+  const geldigTot = String(formData.get("validUntil") ?? "").trim();
+  if (geldigTot && !/^\d{4}-\d{2}-\d{2}$/.test(geldigTot)) return { ok: false, error: "Ongeldige datum bij 'geldig tot'." };
+  const vandaag = new Date().toISOString().slice(0, 10);
+  if (geldigTot && geldigTot < vandaag) return { ok: false, error: "'Geldig tot' ligt in het verleden." };
+  const nieuweDue = geldigTot || doc.dueDate || null;
+  const note = String(formData.get("note") ?? "").trim().slice(0, 2000);
+
+  const eerdere = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(activities)
+    .where(and(eq(activities.documentId, id), sql`${activities.subject} like ${OFFERTE_HERINNERING + "%"}`));
+  const count = (eerdere[0]?.n ?? 0) + 1;
+
+  const lang = doc.contact?.preferredLanguage ?? null;
+  const loc = KLANT_DATUM[lang ?? ""] ?? "en-GB";
+  const mail = quoteReminderEmail({
+    lang,
+    contactName: doc.contact?.name,
+    docNumber: doc.docNumber ?? "",
+    title: doc.title,
+    url: `${await baseUrl()}/offerte/${doc.acceptToken}`,
+    sentOn: formatDate(doc.sentAt, loc),
+    validUntil: nieuweDue && nieuweDue >= vandaag ? formatDate(nieuweDue, loc) : null,
+    note,
+    count,
+  });
+  const res = await sendEmail({ to, ...mail });
+  if (!res.sent) return { ok: false, error: "Versturen mislukt — probeer het later opnieuw." };
+  await recordSentEmail({
+    kind: "reminder",
+    toEmail: to,
+    subject: mail.subject,
+    html: mail.html,
+    text: mail.text,
+    contactId: doc.contactId,
+    documentId: doc.id,
+  });
+
+  // Verlengen: geldig-tot naar de nieuwe datum, en de klant-link minstens tot
+  // een week daarna, zodat de link niet eerder dood is dan de offerte.
+  if (geldigTot && geldigTot !== doc.dueDate) {
+    const linkTot = new Date(`${geldigTot}T23:59:59Z`).getTime() + 7 * 86_400_000;
+    await db
+      .update(documents)
+      .set({
+        dueDate: geldigTot,
+        acceptTokenExpiresAt: new Date(Math.max(linkTot, doc.acceptTokenExpiresAt?.getTime() ?? 0)),
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, id));
+  } else if (doc.acceptTokenExpiresAt && doc.acceptTokenExpiresAt.getTime() < Date.now() + 14 * 86_400_000) {
+    // De link mag niet verlopen vlak nadat we de klant ernaar verwijzen.
+    await db
+      .update(documents)
+      .set({ acceptTokenExpiresAt: new Date(Date.now() + 14 * 86_400_000), updatedAt: new Date() })
+      .where(eq(documents.id, id));
+  }
+
+  await db.insert(activities).values({
+    type: "email",
+    subject: `${OFFERTE_HERINNERING} ${count === 1 ? "" : `(${count}e) `}verstuurd — ${doc.docNumber ?? ""}`,
+    authorId: actor.id,
+    body: [
+      `Verstuurd naar ${to}.`,
+      geldigTot && geldigTot !== doc.dueDate ? `Geldigheid verlengd tot ${formatDate(geldigTot)}.` : "",
+      note ? `Eigen regel: ${note}` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    documentId: doc.id,
+    contactId: doc.contactId,
+  });
+  revalidatePath(`/documents/${id}`);
+  revalidatePath("/estimates");
+  if (doc.contactId) revalidatePath(`/contacts/${doc.contactId}`);
+  return { ok: true, count };
+}
+
 /** Stuur NU handmatig een review-verzoek (Google-review) naar een klant. */
 export async function sendReviewRequestNow(
   contactId: string,
@@ -840,7 +962,8 @@ export async function setDocumentStatus(id: string, formData: FormData) {
   // NOOIT dubbel: lees eerst de betaalstand in Holded en registreer enkel het
   // nog openstaande bedrag; sla over als Holded 'm al (volledig) betaald heeft
   // (bv. automatisch afgeboekt via bankkoppeling).
-  if (status === "paid" && doc.kind === "invoice" && doc.holdedId) {
+  // Staat standaard uit (zie lib/holded/auto-push.ts): afboeken doen we in Holded zelf.
+  if (status === "paid" && doc.kind === "invoice" && doc.holdedId && holdedAutoPushEnabled()) {
     try {
       const h = await holded.documents.get("invoice", doc.holdedId);
       const alreadyPaid = Number(h.paymentsTotal ?? 0);
@@ -1496,9 +1619,9 @@ export async function createInvoiceFromProforma(proformaId: string) {
 }
 
 /**
- * Maak een creditnota die hoort bij een factuur. Het nummer is afgeleid van het
- * factuurnummer (FAC-2026-0011 → CN-2026-0011), zodat je altijd ziet bij welke
- * factuur de creditnota hoort. Gekoppeld via source_document_id. De regels worden
+ * Maak een creditnota die hoort bij een factuur. Het nummer komt uit de eigen,
+ * doorlopende CN-reeks (CN-2026-0032, -0033, …); de factuur staat in de titel en
+ * de koppeling loopt via source_document_id. De regels worden
  * gekopieerd (volledige creditering) — je kunt op de volgende pagina regels
  * aanpassen of verwijderen voor een deel-creditnota.
  */
@@ -1507,28 +1630,12 @@ export async function createCreditNoteFromInvoice(invoiceId: string) {
   const inv = await db.query.documents.findFirst({ where: eq(documents.id, invoiceId) });
   if (!inv || inv.kind !== "invoice") return;
 
-  // Nummer afleiden van de factuur: FAC-2026-0011 → CN-2026-0011; anders CN-<nr>.
   const invNr = (inv.docNumber ?? "").trim();
-  const facMatch = invNr.match(/^FAC[-_ ]?(.+)$/i);
-  const base = invNr ? `CN-${facMatch ? facMatch[1] : invNr}` : "CN";
-  // Uniek houden (meerdere creditnota's bij dezelfde factuur → -2, -3, …).
-  let docNumber = base;
-  for (let i = 2; ; i++) {
-    const exists = await db.query.documents.findFirst({
-      where: eq(documents.docNumber, docNumber),
-      columns: { id: true },
-    });
-    if (!exists) break;
-    docNumber = `${base}-${i}`;
-  }
-
   const today = new Date().toISOString().slice(0, 10);
-  const [row] = await db
-    .insert(documents)
-    .values({
+  // Opvolgend nummer uit de CN-reeks (race-vrij, zie insertNumberedDocument).
+  const row = await insertNumberedDocument("creditnote", {
       kind: "creditnote",
       status: "draft",
-      docNumber,
       sourceDocumentId: inv.id, // koppeling creditnota → factuur
       title: `Creditnota bij ${invNr || "factuur"}`,
       contactId: inv.contactId,
@@ -1543,8 +1650,7 @@ export async function createCreditNoteFromInvoice(invoiceId: string) {
       totalEur: inv.totalEur,
       items: normalizeDocItems(inv.items),
       notes: inv.notes,
-    })
-    .returning({ id: documents.id });
+    });
 
   revalidateAround("creditnote");
   revalidatePath(`/documents/${invoiceId}`);
@@ -1600,19 +1706,6 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
   const invNr = (inv.docNumber ?? "").trim();
   const today = new Date().toISOString().slice(0, 10);
 
-  // Nummer in dezelfde reeks als de eerste creditnota (CN-… met -2/-3-suffix).
-  const facMatch = invNr.match(/^FAC[-_ ]?(.+)$/i);
-  const basis = invNr ? `CN-${facMatch ? facMatch[1] : invNr}` : "CN";
-  let cnNummer = basis;
-  for (let i = 2; ; i++) {
-    const bestaat = await db.query.documents.findFirst({
-      where: eq(documents.docNumber, cnNummer),
-      columns: { id: true },
-    });
-    if (!bestaat) break;
-    cnNummer = `${basis}-${i}`;
-  }
-
   // Regels van de restant-creditnota: alle originele regels + de eerdere
   // crediteringen als tegenboeking (negatieve aantallen). Zo blijft de
   // btw-uitsplitsing per regel exact kloppen.
@@ -1627,12 +1720,10 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
     ),
   ];
 
-  const [restCn] = await db
-    .insert(documents)
-    .values({
+  // Nummer uit de doorlopende CN-reeks.
+  const restCn = await insertNumberedDocument("creditnote", {
       kind: "creditnote",
       status: "draft",
-      docNumber: cnNummer,
       sourceDocumentId: inv.id,
       title: `Creditnota restant ${invNr || "factuur"} — vervangen door aangepaste factuur`,
       contactId: inv.contactId,
@@ -1647,8 +1738,7 @@ export async function createAdjustedInvoiceForRemainder(invoiceId: string) {
       totalEur: restIncl.toFixed(2),
       items: restItems,
       notes: `Restant-creditering van factuur ${invNr}; er volgt een aangepaste factuur.`,
-    })
-    .returning({ id: documents.id, docNumber: documents.docNumber });
+    });
 
   // De aangepaste factuur: alle originele regels, klaar om bij te werken.
   // Nummer in de gewone FAC-reeks; koppeling naar het origineel via

@@ -547,7 +547,9 @@ export async function signLargeCatalogUpload(filename: string, contentType: stri
   endpoint.hostname = endpoint.hostname.replace(/\.supabase\.co$/, ".storage.supabase.co");
   endpoint.pathname = "/storage/v1/upload/resumable";
   endpoint.search = "";
-  return { path: `followup:${path}`, objectPath: path, token: data.token, endpoint: endpoint.toString(), bucketName: FOLLOWUP_BUCKET };
+  // Grote bestanden via de directe opslag-host (zonder de API-gateway ervoor).
+  const signedUrl = data.signedUrl.replace(/^https:\/\/([^.]+)\.supabase\.co\//, "https://$1.storage.supabase.co/");
+  return { path: `followup:${path}`, objectPath: path, token: data.token, endpoint: endpoint.toString(), bucketName: FOLLOWUP_BUCKET, signedUrl };
 }
 
 /**

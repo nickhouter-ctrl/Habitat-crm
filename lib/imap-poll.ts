@@ -17,6 +17,8 @@ import { storeMailAttachments } from "@/lib/email-attachments";
 import { fetchNewMails, getMailAccounts, type MailAccount, type ParsedEmail } from "@/lib/gmail";
 import { ALWAYS_BCC } from "@/lib/mail-bcc";
 import { recordExternalStaffReply } from "@/lib/external-staff-reply";
+import { crmUrl } from "@/lib/crm-url";
+import { forwardInbound, shouldForward } from "@/lib/mail-forward";
 
 export type ImapPollResult = {
   ok: boolean;
@@ -76,6 +78,8 @@ export async function ingestMails(mails: ParsedEmail[], mailboxUser?: string): P
    */
   const STIL = /(^|[<@.])dmarcreport@microsoft\.com|noreply-dmarc-support@google\.com|dmarc[-.]?(report|rua|noreply)@/i;
 
+  // Doorsturen naar Nick en Hans loopt parallel en wordt aan het eind afgewacht.
+  const doorsturen: Promise<boolean>[] = [];
   for (const m of mails) {
     try {
       const staffReply = await recordExternalStaffReply(m, mailboxUser);
@@ -112,6 +116,10 @@ export async function ingestMails(mails: ParsedEmail[], mailboxUser?: string): P
         })
         .returning({ id: emailInbox.id });
       s.inserted++;
+      // Alleen bij de eerste keer opslaan: een duplicaat komt hier nooit.
+      if (row?.id && mailboxUser && shouldForward(m, mailboxUser, { stil, staffReply: !!staffReply })) {
+        doorsturen.push(forwardInbound(m, mailboxUser, `${crmUrl()}/inbox/${row.id}`));
+      }
 
       // Upload bijlagen naar Storage + categoriseer + bedrag-extractie
       if (m.attachments.length > 0 && row?.id) {
@@ -175,6 +183,10 @@ export async function ingestMails(mails: ParsedEmail[], mailboxUser?: string): P
         console.error(`Mail overgeslagen (${m.messageId}):`, e?.cause?.message ?? e?.message ?? e);
       }
     }
+  }
+  if (doorsturen.length) {
+    const ok = (await Promise.all(doorsturen)).filter(Boolean).length;
+    console.log(`doorgestuurd naar Nick en Hans: ${ok}/${doorsturen.length}`);
   }
   return s;
 }

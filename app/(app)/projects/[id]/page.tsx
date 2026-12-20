@@ -960,6 +960,9 @@ export default async function ProjectDetailPage({
     {cells:[uiT("Overige projectkosten"),formatEUR(margins.otherRevenue),formatEUR(margins.otherCost),formatEUR(margins.otherMargin)]},
     {cells:[uiT("Eigen producten met bekende kostprijs"),formatEUR(margins.productRevenue),formatEUR(margins.productCost),formatEUR(margins.productMargin)]},
     {cells:[uiT("Eigen producten zonder gekoppelde kostprijs"),formatEUR(margins.uncostedProductRevenue),uiT("Nog te koppelen"),"—"]},
+    // Totaal over alle onderdelen (Nick 20-12: "eigen producten en uren arbeid moet toch bij elkaar worden opgeteld").
+    // Producten zonder kostprijs tellen mee in de verkoop, niet in kostprijs/brutowinst.
+    {total:true,cells:[uiT("Totaal"),formatEUR(margins.totalRevenue + margins.uncostedProductRevenue),formatEUR(margins.costToDate),formatEUR(margins.totalMargin)]},
   ]};
   const additionalProductSection: FinancialSection = {title:uiT("Leveringen en meerwerk"),columns:[uiT("Bron"),uiT("Verkoop"),uiT("Kostprijs")],rows:[{cells:[uiT("Geboekte leveringen zonder factuur"),formatEUR(leveringen.price),formatEUR(leveringen.cost)],href:"#producten"},{cells:[uiT("Meerwerk"),formatEUR(meerwerkBedrag),formatEUR(Number(meerwerkTotaal?.kost ?? 0))],href:"#meerwerk"},...(meerwerkInWerkBedrag ? [{cells:[uiT("Meerwerk dat al in het afgeboekte werk zit (telt niet extra mee)"),formatEUR(meerwerkInWerkBedrag),"—"],href:"#meerwerk"}] : [])]};
   // Opbouw van "Geboekte kostprijs": per productgroep, zodat het bedrag op de kaart

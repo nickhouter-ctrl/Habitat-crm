@@ -7,6 +7,7 @@ import type { AgentRequest } from "./contract";
 import { briefingText, buildBriefing } from "@/lib/autopilot/briefing";
 import { listProposals } from "@/lib/autopilot/quotes";
 import { recentAccountDecisions } from "@/lib/autopilot/accounts";
+import { LABOR_REVIEW_POLICY, recentLaborDecisions } from "@/lib/autopilot/labor-invoices";
 
 export class AgentConflict extends Error {}
 export async function executeAgentRequest(input: AgentRequest, actorId: string, database: Pick<typeof db, "execute" | "transaction"> = db) {
@@ -28,8 +29,10 @@ export async function executeAgentRequest(input: AgentRequest, actorId: string, 
   }
   if (input.action === "briefing") return { text: briefingText(await buildBriefing()) };
   if (input.action === "autopilot_status") {
-    const [quotes, accounts] = await Promise.all([listProposals(["ready", "review"]), recentAccountDecisions(7)]);
+    const [quotes, accounts, labor] = await Promise.all([listProposals(["ready", "review"]), recentAccountDecisions(7), recentLaborDecisions(14)]);
     return {
+      laborPolicy: LABOR_REVIEW_POLICY,
+      labor: labor.map(l => ({ reviewId: l.reviewId, reference: l.reference, supplier: l.supplier, amount: l.amount, outcome: l.outcome, reasons: l.reasons, sheet: l.sheet, summary: l.summary, at: l.at, link: LABOR_REVIEW_POLICY.manualReviewLink })),
       quotes: quotes.map(q => ({ requestId: q.requestId, customer: q.customer, status: q.status, total: q.total, marginPct: q.marginPct, reasons: q.reasons, link: `/autopilot` })),
       accounts: accounts.map(a => ({ name: a.name, kind: a.kind, approved: a.approved, reasons: a.reasons })),
     };

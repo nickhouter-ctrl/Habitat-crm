@@ -13,11 +13,9 @@
  *  - per dag tellen de werfkolommen op tot UREN, of er staat maar één werf;
  *  - die persoon heeft op die dagen nog geen uren, en de staat is nog niet gebruikt.
  *
- * Kloppen de BEDRAGEN niet (fout van de leverancier), dan gaat de factuur met
- * een mail terug naar de afzender met wat er niet klopt (Nick: "dat komt nog
- * wel eens voor"); zijn verbeterde factuur komt vanzelf weer in de wachtrij.
- * Ligt het aan ons (onbekende werfkolom, al uren op die dag) → blijft staan
- * voor Nick, met de reden erbij.
+ * Elke afwijking blijft intern voor Nick, met de bevindingen erbij. Er gaat
+ * nooit automatisch een afkeuring of correctiemail naar de leverancier.
+ * Nick beslist zelf of hij iets wil navragen via de bestaande handmatige route.
  *
  * Er komen nooit uren dubbel: de factuur is de enige boeking, de staat levert
  * alleen de verdeling. De staat zelf maakt geen eigen kaart in de wachtrij.
@@ -28,11 +26,12 @@ import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailInbox, mailAttachments, purchaseInvoiceReviews, purchaseOrders, workers } from "@/lib/db/schema";
 import { alleAliassen, normaliseerLabel, zoekProject } from "@/lib/project-aliases";
-import { approveInvoiceReview, rejectInvoiceReview } from "@/lib/purchase-invoice-intake";
+import { approveInvoiceReview } from "@/lib/purchase-invoice-intake";
 import { autoPushLaborInvoice } from "./labor-holded";
 import { copyMailAttachmentToPoBucket, downloadMailAttachmentBuffer } from "@/lib/storage";
 import { dagVerdeling, parseWideTimesheet, type WideTimesheet } from "@/lib/timesheet-wide";
 import { workerRate } from "@/lib/worker-rate";
+import { laborReviewDraft, saveLaborDecision } from "./labor-review";
 
 export type LaborDecision = {
   reviewId: string;
@@ -46,10 +45,12 @@ export type LaborDecision = {
   sheet: string | null;
   /** Wat er met Holded gebeurde (concept gezet, of waarom niet). */
   holded?: string | null;
+  /** Internal suggested question; never sent automatically. */
+  draft?: { subject: string; body: string };
   at: string;
 };
 
-/** Een bevinding; `supplier` = fout van de leverancier → terugsturen. */
+/** Een bevinding; `supplier` = mogelijke afwijking in de bron, nooit verzendtoestemming. */
 export type Finding = { text: string; supplier: boolean };
 type Entry = { projectId: string; date: string; hours: number; workerId: string; workerName: string; hourlyCostEur: number; paymentMethod: "cash" | "invoice"; note: string; work: string[] };
 type WorkerLike = { id: string; name: string; active: boolean; defaultPaymentMethod: "cash" | "invoice"; hourlyCostEur: string | null; hourlyCostCashEur: string | null };
@@ -58,8 +59,12 @@ const key = (id: string) => `autopilot:labor:${id}`;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const eur = (n: number) => `€ ${n.toFixed(2).replace(".", ",")}`;
 const sheetTag = (attachmentId: string) => `[urenstaat:${attachmentId}]`;
-/** Pas terugsturen als de factuur zo oud is: de urenstaat komt soms in een tweede mail. */
-const RETURN_AFTER_MS = 2 * 3600_000;
+export const MANUAL_LABOR_REVIEW_MESSAGE = "Geen leveranciersmail verstuurd. Wil je dit zelf controleren en zo nodig navragen?";
+export const LABOR_REVIEW_POLICY = {
+  automaticReturnMail: false,
+  automaticRejection: false,
+  manualReviewLink: "/inkooporders/te-verwerken",
+} as const;
 
 /** Persoon op de staat: een woord uit titel/bestandsnaam dat in precies één ploegnaam voorkomt. */
 export function workerForSheet<T extends { name: string; active: boolean }>(words: string[], ploeg: T[]): T | null {
@@ -131,26 +136,9 @@ export function isSheetFile(filename: string): boolean {
   return /uren|justif|horas|timesheet|staat/i.test(filename);
 }
 
-/**
- * Terugmailen alleen als we zeker zijn (Nick 05-12: "nu heb je voor de 2e keer
- * een verkeerde mail verstuurd"): de fout ligt alléén bij de leverancier — staat
- * er ook iets op onze lijst (onbekende werf, al uren op die dag), dan klopt onze
- * koppeling misschien niet en kijkt Nick eerst — en over deze staat is nog niet
- * gemaild.
- */
+/** Automatisch terugmailen is uit; ook een zekere afwijking vereist Nick. */
 export function magTerugmailen(a: { supplierFaults: number; ourFaults: number; alGemaild: boolean }): boolean {
-  return a.supplierFaults > 0 && a.ourFaults === 0 && !a.alGemaild;
-}
-
-/** Is er de afgelopen 14 dagen al een terugmail over deze staat naar deze afzender gegaan? */
-async function alTeruggestuurd(sheetFilename: string, fromEmail: string): Promise<boolean> {
-  const rows = await db.execute(sql`select 1 from kv_cache k
-    join purchase_invoice_reviews r on r.id::text = k.value->>'reviewId'
-    join email_inbox e on e.id = r.email_id
-    where k.key like 'autopilot:labor:%' and k.value->>'outcome' = 'returned'
-      and k.value->>'sheet' = ${sheetFilename} and lower(e.from_email) = ${fromEmail.toLowerCase()}
-      and k.updated_at > now() - interval '14 days' limit 1`) as unknown as unknown[];
-  return rows.length > 0;
+  return LABOR_REVIEW_POLICY.automaticReturnMail && a.supplierFaults > 0 && a.ourFaults === 0 && !a.alGemaild;
 }
 
 /** Mail aan de leverancier: wat klopt er niet, en graag verbeterd terugsturen. */
@@ -281,7 +269,8 @@ export async function planLaborInvoices(): Promise<Plan[]> {
   const bySender = new Map<string, Pending[]>();
   for (const p of pending) bySender.set(p.fromEmail.toLowerCase(), [...(bySender.get(p.fromEmail.toLowerCase()) ?? []), p]);
 
-  for (let [sender, reviews] of bySender) {
+  for (const [sender, senderReviews] of bySender) {
+    let reviews = senderReviews;
     const times = reviews.map((r) => (r.receivedAt ?? r.createdAt).getTime());
     const alleStaten = await loadSheets(sender, new Date(Math.min(...times) - 30 * 86400_000), new Date(Math.max(...times) + 7 * 86400_000), [], ploeg);
     // Een urenstaat die de mail-lezer als "factuur" in de wachtrij zette is géén
@@ -348,39 +337,24 @@ export async function planLaborInvoices(): Promise<Plan[]> {
   return plans;
 }
 
-async function save(d: LaborDecision) {
-  await db.execute(sql`insert into kv_cache(key, value) values (${key(d.reviewId)}, ${JSON.stringify(d)}::jsonb)
-    on conflict (key) do update set value = excluded.value, updated_at = now()`);
-}
-
-/** Factuurnummer voor in de mail: uit de AI-velden, anders de referentie. */
-function invoiceLabel(r: Pending): string {
-  const n = (r.aiFields as { invoiceNumber?: string } | null)?.invoiceNumber;
-  return n || r.reference || r.filename || "factuur";
-}
 
 /**
  * Elke autopilot-ronde. `dryRun` laat alleen zien wat er zou gebeuren.
- * Terugmailen kan uit met AUTOPILOT_LABOR_RETURN_MAIL=off.
+ * Afwijkingen blijven pending: Nick beslist of hij de leverancier benadert.
+ * De oude AUTOPILOT_LABOR_RETURN_MAIL-instelling kan dit niet meer aanzetten.
  */
 export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) {
   const plans = await planLaborInvoices();
   const results: (LaborDecision & { plan?: Plan })[] = [];
-  const mailAan = process.env.AUTOPILOT_LABOR_RETURN_MAIL !== "off";
-  const gemaild = new Set<string>();
 
   for (const p of plans) {
     const r = p.review;
     const amount = r.subtotal != null ? Number(r.subtotal) : null;
-    const supplierFaults = p.findings.filter((f) => f.supplier);
-    const ourFaults = p.findings.filter((f) => !f.supplier);
     let outcome: LaborDecision["outcome"] = "manual";
     let holdedNote: string | null = null;
     let reasons = p.findings.map((f) => f.text);
 
     const kanGoed = p.sheet && p.exact && p.findings.length === 0 && p.entries.length > 0;
-    const terug = p.sheet && mailAan && Date.now() - r.createdAt.getTime() >= RETURN_AFTER_MS &&
-      magTerugmailen({ supplierFaults: supplierFaults.length, ourFaults: ourFaults.length, alGemaild: gemaild.has(p.sheet.attachmentId) || (await alTeruggestuurd(p.sheet.filename, r.fromEmail)) });
 
     if (!opts.dryRun && kanGoed) {
       try {
@@ -411,27 +385,17 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
       } catch (err) {
         reasons = [`Automatisch goedkeuren mislukt: ${err instanceof Error ? err.message : String(err)}`];
       }
-    } else if (!opts.dryRun && terug) {
-      gemaild.add(p.sheet!.attachmentId);
-      const m = returnMail({ name: r.supplier ?? p.sheet!.worker.name, invoice: invoiceLabel(r), amount: amount ?? 0, sheet: p.sheet!.filename, findings: p.findings });
-      const res = await rejectInvoiceReview({
-        reviewId: r.id,
-        reason: `Autopilot: bedrag klopt niet met urenstaat ${p.sheet!.filename} — ${supplierFaults.map((f) => f.text).join("; ")}${ourFaults.length ? ` (ook: ${ourFaults.map((f) => f.text).join("; ")})` : ""}`,
-        userId: null,
-        via: "agent",
-        mail: { to: r.fromEmail, subject: m.subject, html: m.html, text: m.text, attachInvoice: true },
-        sender: { name: "Habitat One" },
-      });
-      if (res.ok && res.mailSent) outcome = "returned";
-      else if (res.ok) reasons = [...reasons, `Teruggestuurd mislukt (${res.mailReason ?? "onbekend"}) — handmatig mailen`];
     }
 
+    if (outcome === "manual" && !(opts.dryRun && kanGoed)) reasons = [...reasons, MANUAL_LABOR_REVIEW_MESSAGE];
     const d: LaborDecision = { reviewId: r.id, supplier: r.supplier ?? "?", reference: r.reference, amount, outcome, reasons, summary: p.summary, sheet: p.sheet?.filename ?? null, holded: holdedNote, at: new Date().toISOString() };
-    if (opts.dryRun) { results.push({ ...d, outcome: kanGoed ? "approved" : terug ? "returned" : "manual", plan: p }); continue; }
-    // Alleen opslaan als er iets veranderd is, zodat de briefing geen ruis krijgt.
+    if (outcome === "manual" && !(opts.dryRun && kanGoed)) d.draft = laborReviewDraft(d);
+    if (opts.dryRun) { results.push({ ...d, outcome: kanGoed ? "approved" : "manual", plan: p }); continue; }
+    // Retry internal task preparation even for unchanged manual findings.
+    // The transactional task insert is deduplicated and the cache ignores timestamp-only changes.
     const prev = await db.execute(sql`select value from kv_cache where key = ${key(r.id)}`) as unknown as { value: LaborDecision }[];
     const old = prev[0]?.value;
-    if (!old || old.outcome !== d.outcome || old.reasons.join("|") !== d.reasons.join("|")) await save(d);
+    if (outcome === "manual" || !old || old.outcome !== d.outcome || old.reasons.join("|") !== d.reasons.join("|") || old.draft?.body !== d.draft?.body) await saveLaborDecision(d);
     results.push(d);
   }
   return results;

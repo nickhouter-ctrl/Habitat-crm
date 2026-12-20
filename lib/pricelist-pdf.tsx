@@ -13,6 +13,7 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 
+import { translateCategory } from "@/lib/category-labels";
 import { COMPANY } from "@/lib/company";
 import { formatDimensions } from "@/lib/products";
 
@@ -35,34 +36,8 @@ Font.register({
 
 export type PricelistLocale = "nl" | "de" | "en" | "es";
 
-const GROUP_TRANSLATIONS: Record<string, Record<PricelistLocale, string>> = {
-  "Wandpanelen": { nl: "Wandpanelen", de: "Wandpaneele", en: "Wall Panels", es: "Paneles de Pared" },
-  "Badkamer": { nl: "Badkamer", de: "Bad", en: "Bathroom", es: "Baño" },
-  "Badkamer accessoires": { nl: "Badkamer accessoires", de: "Bad-Zubehör", en: "Bathroom Accessories", es: "Accesorios de Baño" },
-  "Binnen en buiten deuren": { nl: "Binnen en buiten deuren", de: "Innen- und Außentüren", en: "Interior & Exterior Doors", es: "Puertas Interiores y Exteriores" },
-  "Accessoires": { nl: "Accessoires", de: "Zubehör", en: "Accessories", es: "Accesorios" },
-  "Binnendeuren": { nl: "Binnendeuren", de: "Innentüren", en: "Interior Doors", es: "Puertas Interiores" },
-  "Buitendeuren": { nl: "Buitendeuren", de: "Außentüren", en: "Exterior Doors", es: "Puertas Exteriores" },
-  "Beslag": { nl: "Beslag", de: "Beschläge", en: "Hardware", es: "Herrajes" },
-  "Overige": { nl: "Overige", de: "Sonstige", en: "Other", es: "Otros" },
-  "Bloempotten": { nl: "Bloempotten", de: "Blumentöpfe", en: "Flower Pots", es: "Macetas" },
-  "Tuinmeubilair": { nl: "Tuinmeubilair", de: "Gartenmöbel", en: "Garden Furniture", es: "Mobiliario de Jardín" },
-  "Loungers": { nl: "Loungers", de: "Sonnenliegen", en: "Loungers", es: "Tumbonas" },
-  // Nieuwe collecties (2026-06)
-  "Verlichting": { nl: "Verlichting", de: "Beleuchtung", en: "Lighting", es: "Iluminación" },
-  "Rail-verlichting": { nl: "Rail-verlichting", de: "Schienenbeleuchtung", en: "Track Lighting", es: "Iluminación de Carril" },
-  "Wandspots": { nl: "Wandspots", de: "Wandstrahler", en: "Wall Spots", es: "Focos de Pared" },
-  "Grondspots": { nl: "Grondspots", de: "Bodenstrahler", en: "Ground Spots", es: "Focos de Suelo" },
-  "Schakelaars & stopcontacten": { nl: "Schakelaars & stopcontacten", de: "Schalter & Steckdosen", en: "Switches & Sockets", es: "Interruptores y Enchufes" },
-  "Schakelaars, stopcontacten & dimmers": { nl: "Schakelaars, stopcontacten & dimmers", de: "Schalter, Steckdosen & Dimmer", en: "Switches, Sockets & Dimmers", es: "Interruptores, Enchufes y Reguladores" },
-  "Sfeerhaarden": { nl: "Sfeerhaarden", de: "Wasserdampf-Kamine", en: "Fireplaces", es: "Chimeneas" },
-  "Waterdamphaard": { nl: "Waterdamphaard", de: "Wasserdampf-Kamin", en: "Water Vapour Fireplace", es: "Chimenea de Vapor de Agua" },
-  "XPS montageplaten": { nl: "XPS montageplaten", de: "XPS-Montageplatten", en: "XPS Backer Boards", es: "Placas de Montaje XPS" },
-  "Acrylpanelen": { nl: "Acrylpanelen", de: "Acrylplatten", en: "Acrylic Panels", es: "Paneles Acrílicos" },
-};
-
 export function translateGroup(name: string, locale: PricelistLocale): string {
-  return GROUP_TRANSLATIONS[name]?.[locale] ?? name;
+  return translateCategory(name, locale);
 }
 
 const LABELS: Record<PricelistLocale, {

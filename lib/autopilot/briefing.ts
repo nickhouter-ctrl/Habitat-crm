@@ -21,6 +21,9 @@ type Row = Record<string, unknown>;
 const rows = async (q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as Row[];
 const time = (d: unknown) => new Intl.DateTimeFormat("nl-NL", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(new Date(String(d)));
 
+/** Blok "Facturen over de vervaldatum" in de dagelijkse briefing — tijdelijk uit. */
+const TOON_VERVALLEN = false;
+
 export type Briefing = { title: string; sections: { heading: string; lines: string[] }[] };
 
 export async function buildBriefing(): Promise<Briefing> {
@@ -58,7 +61,9 @@ export async function buildBriefing(): Promise<Briefing> {
     `${mailCount} mail${mailCount === 1 ? "" : "s"} met een klaargezet antwoord`,
     `${invoiceCount} inkoopfactu${invoiceCount === 1 ? "ur" : "ren"} te keuren`,
   ] });
-  if (overdue.length) sections.push({ heading: "💶 Facturen over de vervaldatum", lines: overdue.map((d) => `${d.doc_number} ${d.contact ?? ""} ${formatEUR(Number(d.total_eur ?? 0))} (vervallen ${d.due_date})`) });
+  // Tijdelijk uit (Nick, 14-12-2026) tot de openstaande facturen zijn rechtgetrokken.
+  // Daarna TOON_VERVALLEN weer op true.
+  if (TOON_VERVALLEN && overdue.length) sections.push({ heading: "💶 Facturen over de vervaldatum", lines: overdue.map((d) => `${d.doc_number} ${d.contact ?? ""} ${formatEUR(Number(d.total_eur ?? 0))} (vervallen ${d.due_date})`) });
 
   try {
     const { data } = await getLiveStatsCached("yesterday");
