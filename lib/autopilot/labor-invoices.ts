@@ -370,7 +370,7 @@ export async function runLaborInvoiceAutopilot(opts: { dryRun?: boolean } = {}) 
           // zag hem als factuur)? Die is nu verwerkt via deze factuur — weg ermee,
           // anders lijkt het alsof er nog iets goedgekeurd moet worden (06-12).
           await db.update(purchaseInvoiceReviews)
-            .set({ status: "ignored", decidedAt: new Date(), decidedVia: "agent", decisionNote: `Urenstaat bij factuur ${invoiceLabel(r)} — verwerkt door de autopilot`, updatedAt: new Date() })
+            .set({ status: "ignored", decidedAt: new Date(), decidedVia: "agent", decisionNote: `Urenstaat bij factuur ${(r.aiFields as { invoiceNumber?: string } | null)?.invoiceNumber || r.reference || r.filename || "?"} — verwerkt door de autopilot`, updatedAt: new Date() })
             .where(and(eq(purchaseInvoiceReviews.mailAttachmentId, p.sheet!.attachmentId), eq(purchaseInvoiceReviews.status, "pending")));
           // Meteen als concept in Holded, met factuur + urenstaat in één PDF (Nick 21-11).
           try {
