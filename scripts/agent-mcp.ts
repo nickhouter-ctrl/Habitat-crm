@@ -17,6 +17,10 @@ import { zoekDubbeleFacturen } from "@/lib/dubbele-facturen";
 import { gecrediteerdeParen } from "@/lib/credit-pairs";
 import { computeTotals, lineNet, normalizeDocItems } from "@/lib/documents";
 import { checkQuote } from "@/lib/assistant/quote-checks";
+import { FLEX_PRIJSLIJST, FLEX_PRIJSLIJST_DATUM } from "@/lib/flex-surfaces/prijslijst";
+import { calculate, findVariant, m2PerPanel, MIN_M2_PER_KLEUR, sizeLabel, variantKey, type Levering } from "@/lib/flex-surfaces/calc";
+import { loadFlexKosten } from "@/lib/flex-surfaces/kosten";
+import { snijplan, type Richting } from "@/lib/flex-surfaces/snijplan";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -349,6 +353,131 @@ const tools: Tool[] = [
           order by chapter, sort_order limit 40`),
       ]);
       return { producten, prijzenboek };
+    },
+  },
+
+  /* ── Golf 3 · Flex-Surfaces (bestellingen direct uit China) ── */
+  {
+    name: "flex_prijslijst",
+    description:
+      "Zoek in de vaste Flex-Surfaces-prijslijst (verkoopprijzen per PANEEL ex btw; FOB China en geleverd in de haven). Geeft de variant-sleutel (ref|LxB) die flex_berekenen en flex_snijplan nodig hebben. null = on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        zoek: { type: "string", description: "Referentie (MS-041), collectie of kleur" },
+        maat: { type: "string", description: "Optioneel, bijv. 3000x600" },
+      },
+      required: ["zoek"],
+      additionalProperties: false,
+    },
+    run: async ({ zoek, maat }) => {
+      const z = String(zoek).toLowerCase();
+      const m = maat ? String(maat).replace(/\s|×/g, "x").toLowerCase() : null;
+      const rijen = FLEX_PRIJSLIJST.filter(
+        (r) => (r.ref.toLowerCase().includes(z) || r.model.toLowerCase().includes(z)) && (!m || `${r.lengthMm}x${r.widthMm}` === m),
+      ).slice(0, 60);
+      return {
+        prijslijst_datum: FLEX_PRIJSLIJST_DATUM,
+        minimum_m2_per_kleur: MIN_M2_PER_KLEUR,
+        varianten: rijen.map((r) => ({
+          sleutel: variantKey(r), ref: r.ref, model: r.model, maat: sizeLabel(r), m2_per_paneel: m2PerPanel(r),
+          fob_per_paneel: r.fobPrice, haven_per_paneel: r.valenciaPrice,
+        })),
+      };
+    },
+  },
+  {
+    name: "flex_berekenen",
+    description:
+      "Rekent een Flex-Surfaces-offerte uit met de CRM-calculator (zelfde als /flex-calculator): per regel m², lijstprijs, gebruikte prijs, regeltotaal, minimum 200 m² per kleur. Blok `intern` (kostprijs, marge, minimumprijs, onder doelmarge) is ALLEEN intern, nooit in klantteksten.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        levering: { type: "string", enum: ["fob", "port"], description: "fob = FOB China, port = geleverd in de haven" },
+        regels: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              sleutel: { type: "string", description: "Variant-sleutel uit flex_prijslijst, bijv. MS-041|3000x1200" },
+              panelen: { type: "number" },
+              prijs: { type: "number", description: "Alleen bij een afwijkende prijs per paneel (door Nick bepaald)" },
+            },
+            required: ["sleutel", "panelen"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["levering", "regels"],
+      additionalProperties: false,
+    },
+    run: async ({ levering, regels }) => {
+      const lev = String(levering) as Levering;
+      if (lev !== "fob" && lev !== "port") throw new Error("levering moet fob of port zijn");
+      const invoer = (regels as { sleutel: string; panelen: number; prijs?: number }[]).map((r) => ({ key: r.sleutel, panels: r.panelen, price: r.prijs ?? null }));
+      const onbekend = invoer.filter((r) => !findVariant(r.key)).map((r) => r.key);
+      if (onbekend.length) throw new Error(`Onbekende variant-sleutel(s): ${onbekend.join(", ")} — zoek ze op met flex_prijslijst`);
+      const u = calculate(invoer, lev, await loadFlexKosten());
+      return {
+        levering: lev === "fob" ? "FOB China" : "geleverd in de haven",
+        regels: u.lines.map((l) => ({
+          sleutel: variantKey(l.variant), ref: l.variant.ref, model: l.variant.model, maat: sizeLabel(l.variant),
+          panelen: l.panels, m2: l.m2, lijstprijs_per_paneel: l.listPrice, prijs_per_paneel: l.unitPrice, regeltotaal: l.lineTotal,
+          onder_minimum_200m2_kleur: l.underMinimum,
+          intern: { kostprijs: l.cost, brutowinst: l.grossProfit, marge: l.margin, minimumprijs_per_paneel: l.minPrice, onder_doelmarge: l.belowTarget },
+        })),
+        totaal_ex_btw: u.total,
+        m2_totaal: u.m2,
+        on_request: u.onRequest,
+        intern: { kostprijs_totaal: u.totalCost, brutowinst: u.grossProfit, marge: u.margin },
+      };
+    },
+  },
+  {
+    name: "flex_snijplan",
+    description:
+      "Snijplan: hoeveel hele panelen zijn nodig voor wanden (breedte × hoogte in mm), staand of liggend, met hergebruik van reststukken binnen een wand en een reserve-%. Sparingen worden niet afgetrokken (veilige schatting).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sleutel: { type: "string", description: "Variant-sleutel uit flex_prijslijst (bepaalt de paneelmaat)" },
+        paneel_mm: { type: "string", description: "Of alleen een paneelmaat, bijv. 3000x600 (als er nog geen variant gekozen is)" },
+        richting: { type: "string", enum: ["staand", "liggend"] },
+        reserve_pct: { type: "number", description: "Standaard 5" },
+        wanden: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { naam: { type: "string" }, breedte_mm: { type: "number" }, hoogte_mm: { type: "number" }, aantal: { type: "number" } },
+            required: ["breedte_mm", "hoogte_mm"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["richting", "wanden"],
+      additionalProperties: false,
+    },
+    run: async ({ sleutel, paneel_mm, richting, reserve_pct, wanden }) => {
+      let paneel: { lengteMm: number; breedteMm: number } | null = null;
+      if (sleutel) {
+        const v = findVariant(String(sleutel));
+        if (!v) throw new Error(`Onbekende variant-sleutel ${String(sleutel)}`);
+        paneel = { lengteMm: v.lengthMm, breedteMm: v.widthMm };
+      } else if (paneel_mm) {
+        const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(String(paneel_mm).trim());
+        if (m) paneel = { lengteMm: Number(m[1]), breedteMm: Number(m[2]) };
+      }
+      if (!paneel) throw new Error("Geef een variant-sleutel of paneel_mm (bijv. 3000x600)");
+      const r = String(richting) as Richting;
+      if (r !== "staand" && r !== "liggend") throw new Error("richting moet staand of liggend zijn");
+      return snijplan(
+        paneel,
+        (wanden as { naam?: string; breedte_mm: number; hoogte_mm: number; aantal?: number }[]).map((w) => ({
+          naam: w.naam, breedteMm: w.breedte_mm, hoogteMm: w.hoogte_mm, aantal: w.aantal,
+        })),
+        r,
+        reserve_pct == null ? 5 : Number(reserve_pct),
+      );
     },
   },
 ];
